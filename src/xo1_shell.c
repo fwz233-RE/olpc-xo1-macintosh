@@ -737,6 +737,15 @@ static void icon_power(int cx, int cy, uint16_t col) {
     sh_fill_rect(cx - 1, cy - 10, 2, 10, col);
 }
 
+static void icon_ascii(int cx, int cy, uint16_t col) {
+    /* Crisp 4-point star + tiny dot sparkle for ASCII Magic Screensaver */
+    sh_fill_rect(cx - 1, cy - 10, 2, 20, col);
+    sh_fill_rect(cx - 10, cy - 1, 20, 2, col);
+    sh_fill_rect(cx - 4, cy - 4, 8, 8, col);
+    sh_circle(cx + 8, cy - 7, 2, col);
+    sh_circle(cx - 8, cy + 7, 2, col);
+}
+
 /* --- System Telemetry & Wi-Fi State --- */
 typedef struct {
     int bat_pct;
@@ -1420,8 +1429,8 @@ static const Rect R_LEFT_CARDS[5] = {
     { 896, 500, 284,  64 }, /* 5: 恢复游戏盘 */
 };
 static const Rect R_RIGHT_CARDS[3] = {
-    { 896, 576, 284,  54 }, /* 6: 重启 Mac */
-    { 896, 638, 138,  58 }, /* 7: 重启电脑 */
+    { 896, 576, 284,  54 }, /* 6: ASCII 屏保 */
+    { 896, 638, 138,  58 }, /* 7: 重启 Mac */
     {1042, 638, 138,  58 }, /* 8: 安全关机 */
 };
 /* Huge Hero Macintosh Stage (860x684 -> 840x630 live Mac screen, ~2x larger area!) */
@@ -1541,7 +1550,7 @@ static void draw_action_card(Rect r, const char *num, const char *title, const c
         case 2: icon_wifi(icx, icy, 3, accent); break;
         case 3: icon_console(icx, icy, accent); break;
         case 4: icon_disk(icx, icy, accent); break;
-        case 5: icon_restart(icx, icy, accent); break;
+        case 5: icon_ascii(icx, icy, accent); break;
         case 6: icon_restart(icx, icy, accent); break;
         case 7: icon_power(icx, icy, accent); break;
     }
@@ -1606,12 +1615,12 @@ static void draw_right_rail(void) {
     draw_action_card(R_LEFT_CARDS[1], "2", "截屏管理",   shot_sub,              COL_SKY_DIM,     COL_SKY,     cur_view == VIEW_SHOTS || (cur_view == VIEW_OVERVIEW && ov_focus == 2), 1);
     draw_action_card(R_LEFT_CARDS[2], "3", "Wi-Fi 网络", wsub,                  COL_EMERALD_DIM, COL_EMERALD, cur_view == VIEW_WIFI  || (cur_view == VIEW_OVERVIEW && ov_focus == 3), 2);
     draw_action_card(R_LEFT_CARDS[3], "4", "退出到终端", "关闭 Mac 进入 tty1",  COL_AMBER_DIM,   COL_AMBER,   cur_view == VIEW_OVERVIEW && ov_focus == 4, 3);
-    draw_action_card(R_LEFT_CARDS[4], "5", "恢复全部磁盘", "一键重置 4 张 Mac 盘", COL_SKY_DIM,    COL_SKY,     cur_view == VIEW_OVERVIEW && ov_focus == 5, 4);
+    draw_action_card(R_LEFT_CARDS[4], "5", "恢复全部磁盘", "一键重置 5 张 Mac 盘", COL_SKY_DIM,    COL_SKY,     cur_view == VIEW_OVERVIEW && ov_focus == 5, 4);
 
-    /* Power & System Cards */
-    draw_action_card(R_RIGHT_CARDS[0], "6", "重启 Mac", "安全重启 1984 虚拟机", COL_SKY_DIM,   COL_SKY,   cur_view == VIEW_OVERVIEW && ov_focus == 6, 5);
-    draw_action_card(R_RIGHT_CARDS[1], "7", "重启电脑", "",                     COL_AMBER_DIM, COL_AMBER, cur_view == VIEW_OVERVIEW && ov_focus == 7, 6);
-    draw_action_card(R_RIGHT_CARDS[2], "8", "安全关机", "",                     COL_ROSE_DIM,  COL_ROSE,  cur_view == VIEW_OVERVIEW && ov_focus == 8, 7);
+    /* Screensaver & Streamlined Power Cards */
+    draw_action_card(R_RIGHT_CARDS[0], "6", "ASCII 屏保", "734 动画 · 5分钟自动播", COL_INDIGO_DIM, COL_INDIGO, cur_view == VIEW_OVERVIEW && ov_focus == 6, 5);
+    draw_action_card(R_RIGHT_CARDS[1], "7", "重启 Mac", "",                       COL_SKY_DIM,    COL_SKY,    cur_view == VIEW_OVERVIEW && ov_focus == 7, 6);
+    draw_action_card(R_RIGHT_CARDS[2], "8", "安全关机", "",                       COL_ROSE_DIM,   COL_ROSE,   cur_view == VIEW_OVERVIEW && ov_focus == 8, 7);
 
     /* Compact Host Environment Strip (y=704..752) */
     sh_rrect(896, 704, 284, 48, 10, COL_CARD, 1, COL_BORDER, 1);
@@ -2027,7 +2036,7 @@ static void draw_center_confirm(void) {
 static void draw_bottom_hint(void) {
     sh_fill_rect(0, 866, SH_W, 1, COL_BORDER);
     sh_fill_rect(0, 867, SH_W, 33, COL_TOPBAR);
-    const char *hint = "十字键移动焦点  ·  ✓确认  ·  ×返回Mac  ·  ○直达掌机  ·  □切区/调亮度音量";
+    const char *hint = "十字键移动  ·  ✓确认  ·  ×返回Mac  ·  旋转键切背光  ·  6立即播ASCII屏保(5分自动)";
     if (cur_view == VIEW_GAMES)
         hint = "十字键上下选游戏  ·  ✓启动游戏  ·  ×返回总览  ·  ○手机传ROM  ·  □刷新列表";
     else if (cur_view == VIEW_WIFI)
@@ -2190,18 +2199,19 @@ static void trigger_action(int id) {
                          "之后随时输入 mac 回车即可重新回到 Macintosh。");
             break;
         case 5: /* 恢复全部磁盘 */
-            open_confirm(CONF_RESTORE_DISK, "一键恢复全部 4 张 Macintosh 磁盘？",
-                         "将从干净备份重置：系统盘 / Write&Paint / 游戏盘 / 工具盘。",
+            open_confirm(CONF_RESTORE_DISK, "一键恢复全部 5 张 Macintosh 磁盘？",
+                         "将从干净备份重置：系统盘 / Write&Paint / 游戏盘 / 工具盘 / Classics。",
                          "恢复完成后会自动安全重启 1984 Macintosh（不影响掌机 ROM 与存档）。");
             break;
-        case 6: /* 重启 Mac */
+        case 6: /* ASCII 屏保 */
+            if (host_api.launch_screensaver) {
+                shell_close_keep_paused();
+                host_api.launch_screensaver();
+            }
+            break;
+        case 7: /* 重启 Mac */
             shell_close();
             if (host_api.restart_mac) host_api.restart_mac();
-            break;
-        case 7: /* 重启电脑 */
-            open_confirm(CONF_REBOOT, "安全重启 XO-1 电脑？",
-                         "会先安全停掉 Mac 虚拟机并同步磁盘，防止磁盘损坏。",
-                         "按「确认执行」或回车键立即重启。");
             break;
         case 8: /* 安全关机 */
             open_confirm(CONF_POWEROFF, "安全关闭 XO-1 电源？",
@@ -2280,6 +2290,10 @@ static void shell_open_internal(int recapture_thumb) {
 
 void shell_open(void) {
     shell_open_internal(1);
+}
+
+void shell_open_keep_thumb(void) {
+    shell_open_internal(0);
 }
 
 void shell_open_games(void) {

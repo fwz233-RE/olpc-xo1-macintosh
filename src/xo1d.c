@@ -122,6 +122,7 @@ static int ipc_fd = -1;
 static int ctl_fd = -1;
 static pid_t mac_pid = -1;
 static pid_t emu_pid = -1;
+static pid_t ss_pid = -1;
 static int mac_stopped = 0;
 static int turbo_mode = 1; /* Default 8x smooth (matches -speed 3); Key 3 toggles 1x Classic <-> 8x Smooth */
 static int cur_orient = 0; /* 0=0 deg Land, 1=90 CCW Port, 2=180 Flipped Land, 3=270 CW Port */
@@ -261,7 +262,7 @@ static void mac_set_stopped(int stop) {
 static void epaper_wake(void) {
     last_input_ms = now_ms();
     if (dcon_frozen) {
-        if (!shell_is_open() && !cam_open && !spot_open && emu_pid <= 0) {
+        if (!shell_is_open() && !cam_open && !spot_open && emu_pid <= 0 && ss_pid <= 0) {
             mac_set_stopped(0);
         }
         sysfs_write_str(DCON_FREEZE_PATH, "0\n");
@@ -289,7 +290,7 @@ static void show_toast(const char *msg, int duration_ms) {
     epaper_wake();
     if (!dpy) return;
     ensure_toast_win();
-    if (!shell_is_open() && emu_pid <= 0) mac_send("T 1");
+    if (!shell_is_open() && emu_pid <= 0 && ss_pid <= 0) mac_send("T 1");
     shell_render_toast(toast_fb, TOAST_W, TOAST_H, msg);
     XMapRaised(dpy, toast_win);
     if (toast_img) XPutImage(dpy, toast_win, toast_gc, toast_img, 0, 0, 0, 0, TOAST_W, TOAST_H);
@@ -302,7 +303,7 @@ static void show_toast_meter(int kind, const char *title, int level, int max_lev
     epaper_wake();
     if (!dpy) return;
     ensure_toast_win();
-    if (!shell_is_open() && emu_pid <= 0) mac_send("T 1");
+    if (!shell_is_open() && emu_pid <= 0 && ss_pid <= 0) mac_send("T 1");
     shell_render_toast_meter(toast_fb, TOAST_W, TOAST_H, kind, title, level, max_level, val_str);
     XMapRaised(dpy, toast_win);
     if (toast_img) XPutImage(dpy, toast_win, toast_gc, toast_img, 0, 0, 0, 0, TOAST_W, TOAST_H);
@@ -314,7 +315,7 @@ static void hide_toast(void) {
     if (toast_win && toast_until > 0) {
         XUnmapWindow(dpy, toast_win);
         XFlush(dpy);
-        if (!shell_is_open() && emu_pid <= 0) mac_send("T 0");
+        if (!shell_is_open() && emu_pid <= 0 && ss_pid <= 0) mac_send("T 0");
     }
     toast_until = 0;
 }
@@ -913,10 +914,40 @@ static void host_pause_mac(int pause) {
         mac_send("P 1");
         usleep(15000);
         mac_set_stopped(1);
-    } else if (!cam_open && !spot_open && !shell_is_open() && emu_pid <= 0) {
+    } else if (!cam_open && !spot_open && !shell_is_open() && emu_pid <= 0 && ss_pid <= 0) {
         mac_set_stopped(0);
         mac_send("P 0");
     }
+}
+
+static void host_launch_screensaver_piece(const char *piece_slug) {
+    if (ss_pid > 0 || emu_pid > 0) return;
+    epaper_wake();
+    hide_toast();
+    mac_send("P 1");
+    usleep(15000);
+    mac_set_stopped(1);
+
+    pid_t p = fork();
+    if (p == 0) {
+        int dn = open("/dev/null", O_RDWR);
+        if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); close(dn); }
+        if (piece_slug && piece_slug[0]) {
+            execl("/opt/mac/xo1-ascii", "xo1-ascii", "--piece", piece_slug, (char *)NULL);
+        } else {
+            execl("/opt/mac/xo1-ascii", "xo1-ascii", (char *)NULL);
+        }
+        _exit(127);
+    }
+    if (p > 0) {
+        ss_pid = p;
+    } else {
+        shell_open_keep_thumb();
+    }
+}
+
+static void host_launch_screensaver(void) {
+    host_launch_screensaver_piece(NULL);
 }
 
 static void host_launch_emu(const char *rom_path) {
@@ -1018,6 +1049,7 @@ static void spot_add(const char *kind, const char *title, const char *sub, const
 static void spot_reload_index(void) {
     num_spot_items = 0;
     /* Built-in XO-1 & Mac actions */
+    spot_add("CMD", "ASCII Art Screensaver",  "734 animated ASCII pieces",      "cmd:ss");
     spot_add("CMD", "GB / GBA Handheld",      "Play Game Boy & GBA with bezel pad", "cmd:games");
     spot_add("CMD", "Atkinson 1984 Camera",   "Take 1-bit photo -> MacPaint",   "cmd:cam");
     spot_add("CMD", "E-Paper Reading Mode",   "Reflective + auto-freeze DCON",  "cmd:epaper");
@@ -1177,6 +1209,7 @@ static void spot_activate(int hit_pos) {
     if (strncmp(it.action, "cmd:", 4) == 0) {
         const char *c = it.action + 4;
         if (strcmp(c, "cam") == 0) cam_open_viewfinder();
+        else if (strcmp(c, "ss") == 0) host_launch_screensaver();
         else if (strcmp(c, "games") == 0) shell_open_games();
         else if (strcmp(c, "speed") == 0) toggle_mac_speed();
         else if (strcmp(c, "shot") == 0) take_screenshot();
@@ -1229,6 +1262,7 @@ static void handle_x11_events(void) {
     while (dpy && XPending(dpy)) {
         XEvent ev;
         XNextEvent(dpy, &ev);
+        if (ev.type == ButtonPress) epaper_wake();
         if (shell_handle_xevent(&ev)) continue;
         if (ev.type == Expose) {
             if (cam_open && ev.xexpose.window == cam_win)
@@ -1280,14 +1314,36 @@ static void handle_kbd_events(void) {
             step_volume(+6);
             continue;
         }
-        /* Bezel Rotate button: global 1-tap toggle between E-Paper (reflective mono) and Backlight mode everywhere! */
+        /* Bezel Rotate button (bottom-left): context-aware per user spec!
+         *   - Screensaver mode: jump immediately to a random next ASCII animation
+         *   - Host Shell ("解离状态"): toggle E-Paper reflective <-> Backlight
+         *   - 1984 Macintosh mode: rotate display orientation (0/90/180/270) */
         if (code == KEY_ROTATE_DISPLAY && val == 1) {
-            toggle_epaper_mode();
+            if (ss_pid > 0) {
+                kill(ss_pid, SIGUSR1);
+                continue;
+            } else if (shell_is_open()) {
+                toggle_epaper_mode();
+                continue;
+            } else if (emu_pid <= 0 && !cam_open && !spot_open) {
+                cycle_orientation();
+                continue;
+            }
+        }
+
+        /* ASCII Screensaver active: any other key press wakes cleanly back to Host Shell! */
+        if (ss_pid > 0) {
+            if (val == 1) {
+                kill(ss_pid, SIGTERM);
+            }
             continue;
         }
 
         /* When GB/GBA emulator is active, keep E-Paper (F2) & Screenshot (F4), yield all game keys! */
-        if (emu_pid > 0) {
+        if (ss_pid > 0) {
+        /* Playing ASCII Screensaver: wake cleanly back to Host Shell */
+        kill(ss_pid, SIGTERM);
+    } else if (emu_pid > 0) {
             if (val == 1) {
                 if (code == KEY_F2) toggle_epaper_mode();
                 else if (code == KEY_F4) take_screenshot();
@@ -1465,7 +1521,10 @@ static void handle_power_button_action(void) {
     last_pwr_ms = t;
     epaper_wake();
 
-    if (emu_pid > 0) {
+    if (ss_pid > 0) {
+        /* Playing ASCII Screensaver: wake cleanly back to Host Shell */
+        kill(ss_pid, SIGTERM);
+    } else if (emu_pid > 0) {
         /* Playing GB/GBC/GBA/PICO-8: clean exit & return to Host Shell Games list */
         kill(emu_pid, SIGTERM);
     } else if (cam_open) {
@@ -1540,6 +1599,10 @@ static void handle_ctl_events(void) {
         else if (strcmp(buf, "games") == 0) shell_open_games();
         else if (strncmp(buf, "emu ", 4) == 0) { if (shell_is_open()) shell_close_keep_paused(); host_launch_emu(buf + 4); }
         else if (strcmp(buf, "emu-stop") == 0) { if (emu_pid > 0) kill(emu_pid, SIGTERM); }
+        else if (strcmp(buf, "ss") == 0) { if (shell_is_open()) shell_close_keep_paused(); host_launch_screensaver(); }
+        else if (strncmp(buf, "ss-piece ", 9) == 0) { if (shell_is_open()) shell_close_keep_paused(); host_launch_screensaver_piece(buf + 9); }
+        else if (strcmp(buf, "ss-next") == 0) { if (ss_pid > 0) kill(ss_pid, SIGUSR1); }
+        else if (strcmp(buf, "ss-stop") == 0) { if (ss_pid > 0) kill(ss_pid, SIGTERM); }
         else if (strcmp(buf, "shots") == 0) shell_open_shots();
         else if (strcmp(buf, "wifi") == 0) { if (!shell_is_open()) shell_open(); shell_handle_key(KEY_3, 1); }
         else if (strcmp(buf, "spot") == 0) spot_open_bar();
@@ -1558,6 +1621,7 @@ static void handle_ctl_events(void) {
 static void on_sigterm(int sig) {
     (void)sig;
     epaper_wake();
+    if (ss_pid > 0) kill(ss_pid, SIGTERM);
     if (emu_pid > 0) kill(emu_pid, SIGTERM);
     shell_close();
     stop_minivmac();
@@ -1611,6 +1675,7 @@ int main(void) {
     ShellHostAPI sh_api = {
         .pause_mac          = host_pause_mac,
         .launch_emu         = host_launch_emu,
+        .launch_screensaver = host_launch_screensaver,
         .exit_to_console    = host_exit_to_console,
         .restart_mac        = host_restart_mac,
         .restore_games_disk = host_restore_games_disk,
@@ -1654,16 +1719,24 @@ int main(void) {
         if (idx_ctl >= 0 && (fds[idx_ctl].revents & POLLIN)) handle_ctl_events();
         if (idx_pwr >= 0 && (fds[idx_pwr].revents & POLLIN)) handle_pwr_events();
         if (idx_ms  >= 0 && (fds[idx_ms].revents  & POLLIN)) {
-            /* Drain passive touchpad events only to wake E-Paper mode */
+            /* Drain passive touchpad events: wake E-Paper or exit ASCII screensaver on click/real move */
             struct input_event ev;
-            while (read(mouse_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) epaper_wake();
+            while (read(mouse_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
+                epaper_wake();
+                if (ss_pid > 0) {
+                    if ((ev.type == EV_KEY && ev.value == 1) ||
+                        (ev.type == EV_REL && (ev.value >= 5 || ev.value <= -5))) {
+                        kill(ss_pid, SIGTERM);
+                    }
+                }
+            }
         }
 
         /* Tick Modern Linux Host Shell (async Wi-Fi & live telemetry) */
         shell_tick(t);
 
         /* Gamepad D-pad smooth cursor tick */
-        if (!shell_is_open() && emu_pid <= 0) tick_dpad_cursor();
+        if (!shell_is_open() && emu_pid <= 0 && ss_pid <= 0) tick_dpad_cursor();
 
         /* Live Atkinson Camera preview (~12 FPS) */
         if (cam_open && (t - last_cam_ms >= 75)) {
@@ -1676,8 +1749,16 @@ int main(void) {
             hide_toast();
         }
 
-        /* E-Paper Reading Mode: auto-freeze DCON + pause CPU after 3s idle (never freeze during live gameplay!) */
-        if (epaper_mode && !dcon_frozen && !cam_open && !shell_is_open() && emu_pid <= 0 && toast_until == 0) {
+        /* Host Shell ("Macintosh 缩小状态") 5-minute idle -> Auto-play ASCII Magic Screensaver! */
+        if (shell_is_open() && ss_pid <= 0 && emu_pid <= 0 && !cam_open && !spot_open) {
+            if (t - last_input_ms >= 300000ULL) {
+                shell_close_keep_paused();
+                host_launch_screensaver();
+            }
+        }
+
+        /* E-Paper Reading Mode: auto-freeze DCON + pause CPU after 3s idle (never freeze during live gameplay/screensaver!) */
+        if (epaper_mode && !dcon_frozen && !cam_open && !shell_is_open() && emu_pid <= 0 && ss_pid <= 0 && toast_until == 0) {
             if (t - last_input_ms >= 3000) {
                 sysfs_write_str(DCON_FREEZE_PATH, "1\n");
                 mac_set_stopped(1);
@@ -1685,11 +1766,15 @@ int main(void) {
             }
         }
 
-        /* Reap background helpers & supervise Mini vMac / Handheld Emulator */
+        /* Reap background helpers & supervise Mini vMac / Handheld Emulator / Screensaver */
         int st = 0;
         pid_t dead;
         while ((dead = waitpid(-1, &st, WNOHANG)) > 0) {
-            if (dead == emu_pid) {
+            if (dead == ss_pid) {
+                ss_pid = -1;
+                last_input_ms = now_ms();
+                shell_open_keep_thumb();
+            } else if (dead == emu_pid) {
                 emu_pid = -1;
                 shell_open_games_keep_thumb();
             } else if (dead == mac_pid) {

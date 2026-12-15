@@ -1,8 +1,8 @@
 # OLPC XO-1 × 1984 Macintosh Plus + Retro Handheld Workstation
 
-> **Turn a 2007 OLPC XO-1 (433 MHz AMD Geode LX, 256 MB RAM, 1200×900 dual-mode sunlight-readable E-Paper LCD) into a bare-metal-feel 1984 Macintosh Plus — with a modern dark Linux Host Shell and a 60 FPS zero-copy GB / GBC / GBA / PICO-8 handheld console.**
+> **Turn a 2007 OLPC XO-1 (433 MHz AMD Geode LX, 256 MB RAM, 1200×900 dual-mode sunlight-readable E-Paper LCD) into a bare-metal-feel 1984 Macintosh Plus — with a modern dark Linux Host Shell, a 60 FPS zero-copy GB / GBC / GBA / PICO-8 handheld console, and a native 734-piece ASCII Magic screensaver.**
 >
-> 把一台 2007 年的 **OLPC XO-1**（433MHz 老处理器、256MB 内存、1200×900 反射式阳光电子纸双模屏）彻底改造成一台**原生手感 1984 Macintosh Plus** + **现代解离风中文宿主机** + **60 帧全速 GB / GBC / GBA / PICO-8 掌机**。
+> 把一台 2007 年的 **OLPC XO-1**（433MHz 老处理器、256MB 内存、1200×900 反射式阳光电子纸双模屏）彻底改造成一台**原生手感 1984 Macintosh Plus** + **现代解离风中文宿主机** + **60 帧全速 GB / GBC / GBA / PICO-8 掌机** + **734 款动画原生全屏 ASCII 艺术屏保**。
 
 <p align="center">
   <img src="docs/images/xo1-mac-laptop.jpg" width="49%" alt="OLPC XO-1 running 1984 Macintosh in Laptop Mode" />
@@ -53,6 +53,21 @@ Built from scratch in pure C (`src/xo1-emu.c`) specifically for the 433 MHz Geod
   <img src="docs/images/handheld-pico8-7x.png" width="32%" alt="PICO-8 7x Square Screen" />
 </p>
 
+### 4. Native Full-Screen ASCII Magic Screensaver (`xo1-ascii`) — 734 Animations
+Embeds **QuickJS** (ES2023 modules, pure C, zero Node.js/SSE2 dependency) directly inside a native C `/dev/fb0` renderer (`src/xo1-ascii.c`) to play all **734 open-source animations** from [ASCII Magic](https://www.ascii-magic.com/ascii) offline at full `1200×900` resolution:
+- **5-Minute Idle Auto-Play in Host Shell** ("Macintosh 缩小状态") + instant manual launch (`6: ASCII 屏保`), while streamlining the right-rail power section (`7: 重启 Mac` | `8: 安全关机`).
+- **Designer-Intended Complete Cycles**: `tools/gen-ascii-manifest.cjs` statically and dynamically probes every piece's real cycle duration (e.g. `11.1s`, `24.6s`, `41.6s`) into `data/ascii-manifest.tsv` — Fisher-Yates shuffled with zero repeats, advancing only after each piece finishes its intended cycle.
+- **Dual Specialized Renderers**:
+  - **585 Text / Box-Drawing / Braille / ANSI Pieces**: FreeType `DejaVuSansMono` glyph cache + procedural pixel-exact Braille (`U+2800–U+28FF`) & block elements (`20–26 FPS`).
+  - **149 Square-Cell (`192×108`) Halftone Picture Pieces**: zero-copy `__XO1_DIRECT_RGB` bridge directly from QuickJS `TypedArray` into 5-level circular RGB565 halftone dots (**20x speedup** to `~12 FPS` on Geode LX).
+- **Instant Interruption**: QuickJS interrupt handler aborts even heavy scene loads in `< 5 ms`; press the **Rotate button** to jump to a random next piece, or any other key / touchpad / Power short press to wake cleanly back to Host Shell (`0.18s`).
+
+<p align="center">
+  <img src="docs/images/ascii-text-scramble.png" width="32%" alt="ASCII Magic Text Scramble" />
+  <img src="docs/images/ascii-tcp-handshake.png" width="32%" alt="ASCII Magic TCP Handshake Ladder" />
+  <img src="docs/images/ascii-halftone-abu-simbel.png" width="32%" alt="ASCII Magic Halftone Abu Simbel Colossi" />
+</p>
+
 ---
 
 ## Architecture · 系统架构
@@ -66,6 +81,8 @@ flowchart LR
     SHELL -->|"Wi-Fi"| WIFI["wifi-ctl.py\n(wpa_cli + dhclient)"]
     XO1D -->|"SIGSTOP Mac\nLaunch Game"| EMU["xo1-emu\n(Direct /dev/fb0 + 48kHz ALSA)"]
     EMU --> CORES["Libretro Cores\nGambatte / gpSP / mGBA / fake-08"]
+    XO1D -->|"5-min Idle / Card 6\nSIGUSR1 Next"| ASCII["xo1-ascii\n(Embedded QuickJS + Direct /dev/fb0)"]
+    ASCII --> ART["734 ASCII Magic Pieces\n(Text / Braille / Halftone Dots)"]
 ```
 
 ---
@@ -73,15 +90,15 @@ flowchart LR
 ## Controls · 按键映射（笔记本 & 折叠平板双形态）
 
 ### Folded Tablet / Handheld Mode (No Keyboard Needed · 平板纯按键全控)
-| Physical Button | In 1984 Mac | In Host Shell | In GB / GBA / PICO-8 |
-| :--- | :--- | :--- | :--- |
-| **Left D-Pad** | Mouse cursor | Move highlight / adjust brightness & volume | Game D-Pad |
-| **Right `✓` (`BTN_EAST`)** | Drag Lock | Confirm / Launch / Toggle E-Paper or Mute | A (PICO-8: O) |
-| **Bottom `×` (`BTN_SOUTH`)** | Mouse click | Back / Return to 1984 Mac | B (PICO-8: X) |
-| **Top `○` (`BTN_NORTH`)** | Page Up (`○+□` opens Host Shell) | Quick jump to Games / Phone Upload | Start / Menu (GBA L/R mode: R) |
-| **Left `□` (`BTN_WEST`)** | Page Down | Switch panel zone / Refresh | Select (GBA L/R mode: L) |
-| **Bottom-Left Rotate Key** | **Global 1-Tap Toggle: E-Paper Reflective (`bright=0, mono=1`) ↔ Backlight (`mono=0`)** | Same (live redraw) | Same (live toggle!) |
-| **Bottom-Right Power Button** | **Short press**: Open Host Shell · **Hold 4s**: Hardware EC Power Off | **Short press**: Step Back → 1984 Mac | **Short press**: Save SRAM & exit to Games list (`0.2s`) |
+| Physical Button | In 1984 Mac | In Host Shell ("解离状态") | In ASCII Screensaver | In GB / GBA / PICO-8 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Left D-Pad** | Mouse cursor | Move highlight / adjust brightness & volume | Exit back to Host Shell | Game D-Pad |
+| **Right `✓` (`BTN_EAST`)** | Drag Lock | Confirm / Launch / Toggle E-Paper or Mute | Exit back to Host Shell | A (PICO-8: O) |
+| **Bottom `×` (`BTN_SOUTH`)** | Mouse click | Back / Return to 1984 Mac | Exit back to Host Shell | B (PICO-8: X) |
+| **Top `○` (`BTN_NORTH`)** | Page Up (`○+□` opens Host Shell) | Quick jump to Games / Phone Upload | Exit back to Host Shell | Start / Menu (GBA L/R mode: R) |
+| **Left `□` (`BTN_WEST`)** | Page Down | Switch panel zone / Refresh | Exit back to Host Shell | Select (GBA L/R mode: L) |
+| **Bottom-Left Rotate Key** | **Rotate Display (`0° / 90° / 180° / 270°`)** | **1-Tap Toggle: E-Paper Reflective ↔ Backlight** | **Random Next Animation (`SIGUSR1`)** | GB Palette / GBA L/R Toggle |
+| **Bottom-Right Power Button** | **Short press**: Open Host Shell · **Hold 4s**: Hardware EC Power Off | **Short press**: Step Back → 1984 Mac | **Short press**: Exit back to Host Shell (`0.18s`) | **Short press**: Save SRAM & exit to Games list (`0.2s`) |
 
 ### Laptop Top-Row Keys · 笔记本顶部功能键
 - **Search (Magnifying Glass)**: 1984 Macintosh Spotlight Search
@@ -140,7 +157,15 @@ Place your i386 libretro cores in `/opt/mac/cores/`:
 - `gpsp_libretro.so` (GBA with `HAVE_DYNAREC=1 CPU_ARCH=x86_32`) and/or `mgba_libretro.so`
 - `fake08_libretro.so` (PICO-8 — built from `jtothebell/fake-08`)
 
-### 5. Supply Your Own Macintosh ROM & Disks
+### 5. Build & Install Native ASCII Magic Screensaver (Optional)
+Build `libquickjs.a` from `bellard/quickjs` (compile `quickjs.c` with `-O1 -march=geode -mno-sse -mno-sse2` on Geode LX to avoid GCC `-O2` RAM exhaustion), then:
+```bash
+make ascii QUICKJS_DIR=/path/to/quickjs
+sudo install -m 755 xo1-ascii /opt/mac/xo1-ascii
+sudo bash tools/setup-ascii-art.sh /opt/mac/ascii-art
+```
+
+### 6. Supply Your Own Macintosh ROM & Disks
 > **Legal Note**: No copyrighted Apple ROMs, Mac OS system disks, or commercial game ROMs are included in this repository.
 
 Place your own files in `/opt/mac/`:
@@ -156,4 +181,4 @@ sudo systemctl enable --now macintosh.service
 ---
 
 ## License
-Code in this repository is released under the [MIT License](LICENSE). Third-party projects referenced during build (Mini vMac, Gambatte, gpSP, mGBA, fake-08) retain their respective open-source licenses.
+Code in this repository is released under the [MIT License](LICENSE). Third-party projects referenced or bundled in releases (Mini vMac, QuickJS, [ASCII Magic](https://github.com/kailashsr38/ascii-magic-art) — MIT with Unsplash NOTICE for `ocean-sunset.js` & `starry-ridge.js`, Gambatte, gpSP, mGBA, fake-08) retain their respective open-source licenses.

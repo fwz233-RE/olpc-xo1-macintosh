@@ -1,0 +1,734 @@
+abu-simbel-colossi	Abu Simbel Colossi	cities	192	108	15	square	dots	8.00	trig
+acropolis-hill-dusk	Acropolis Hill Dusk	cities	192	108	15	square	dots	20.00	runtime-probe
+alhambra-hill-dusk	Alhambra Hill Dusk	cities	192	108	15	square	dots	20.00	runtime-probe
+alien-wave	Alien Wave	arcade	64	28	20	text	original	75.00	runtime-probe
+alpine-lake-village	Alpine Lake Village	cities	192	108	15	square	dots	9.00	cross
+amber-fort-elephants	Amber Fort Elephants	india	192	108	15	square	dots	26.00	runtime-probe
+amber-ledger-spreadsheet	Amber Ledger Spreadsheet	retro	82	25	20	text	original	19.00	runtime-probe
+amsterdam-canal-bikes	Amsterdam Canal Bicycles	cities	192	108	15	square	dots	42.67	cross
+analog-clock	Analog Wall Clock	things	64	32	24	text	original	15.00	ambient
+andaman-teal-beach	Andaman Teal Beach	india	192	108	15	square	dots	40.00	runtime-probe
+angkor-lotus-sunrise	Lotus Pond Temple Dawn	cities	192	108	15	square	dots	60.00	const:P
+api-request-inspector	API Request Inspector	screens	100	26	24	text	original	11.10	runtime-probe
+apollonian-gasket	Apollonian Gasket	algorithms	96	36	30	text	original	24.00	const:P
+architecture-map	Architecture Map	explainers	96	26	24	text	original	8.00	trig
+arctic-icebergs	Arctic Icebergs	landscapes	100	36	20	text	original	25.13	trig
+asteroid-belt	Asteroid Belt	cosmos	100	36	24	text	original	20.94	trig
+aurora-cabin-snowfall	Aurora Cabin Snowfall	landscapes	192	108	15	square	dots	8.33	cross
+aurora-curtains	Aurora Curtains	demoscene	100	34	20	text	original	15.00	ambient
+autumn-forest	Autumn Forest	landscapes	100	36	20	text	original	8.00	trig
+autumn-harvest	Autumn Harvest	occasions	96	34	20	text	original	8.00	trig
+autumn-pagoda-maples	Autumn Pagoda Maples	landscapes	192	108	15	square	dots	8.00	trig
+autumn-road-cyclist	Autumn Road Cyclist	landscapes	192	108	15	square	dots	16.00	const:P
+bagan-temple-plain	Bagan Temple Plain	cities	192	108	15	square	dots	15.00	ambient
+balloon-valley-sunrise	Balloon Valley Sunrise	landscapes	192	108	15	square	dots	45.45	cross
+bamboo-grove-path	Bamboo Grove Path	landscapes	192	108	15	square	dots	16.00	runtime-probe
+bamboo-raft-karsts	Bamboo Raft Karsts	landscapes	192	108	15	square	dots	9.00	runtime-probe
+baobab-avenue-dusk	Baobab Avenue Dusk	landscapes	192	108	15	square	dots	20.00	runtime-probe
+bar-chart-race	Bar Chart Race	live-data	76	25	20	text	original	24.60	runtime-probe
+basalt-column-coast	Basalt Column Coast	landscapes	192	108	15	square	dots	26.00	runtime-probe
+basic-loop-prompt	Home Computer BASIC	retro	72	28	20	text	original	24.00	runtime-probe
+bat-cave-dusk	Bats Leaving the Cave	animals	96	32	24	text	original	9.09	cross
+bee-flight	Busy Bees	animals	96	32	24	text	original	8.00	trig
+benchmark-table	Benchmark Results	screens	92	24	24	text	original	14.50	runtime-probe
+binary-search-steps	Binary Search Steps	explainers	102	20	24	text	original	41.60	runtime-probe
+binary-stars	Binary Star Orbit	motion-lab	96	34	30	text	original	9.00	const:P
+binary-tree	Binary Search Tree	explainers	80	22	24	text	original	25.50	dynamic
+bios-setup	Firmware Setup Utility	screens	88	23	20	text	original	14.00	runtime-probe
+birthday-cake	Birthday Cake	occasions	80	36	20	text	original	10.00	runtime-probe
+bisect-hunt	Bisect Hunt	screens	88	26	20	text	original	14.70	runtime-probe
+black-hole	Black Hole	cosmos	100	38	24	text	original	7.00	const:P
+black-sand-falls	Black Sand Falls	landscapes	192	108	15	square	dots	30.00	runtime-probe
+blinking-cursor	Blinking Cursor	lettering	56	9	20	text	original	22.79	runtime-probe
+block-drop	Block Drop	arcade	40	24	20	text	original	75.00	runtime-probe
+blue-green-deploy	Blue Green Switch	explainers	100	30	24	text	original	14.00	t/div
+blue-mountain-town	Blue Mountain Town	cities	192	108	15	square	dots	24.00	runtime-probe
+bohr-atom-photon	Bohr Atom Photon	science	100	32	24	text	original	14.00	runtime-probe
+boids-flock	Boids Over Meadow	algorithms	96	34	30	text	original	60.00	t/div
+boiling-pasta-pot	Boiling Pasta Pot	food	76	38	24	text	original	15.00	ambient
+bond-energy-reaction	Bonds Break And Form	science	100	30	24	text	original	14.00	runtime-probe
+bonsai-tree	Bonsai Tree	weather	84	36	20	text	original	8.00	trig
+boombox-speaker-pump	Boombox Speaker Pump	music	104	34	30	text	original	15.00	ambient
+boot-sequence	Boot Sequence	screens	80	24	24	text	original	14.20	runtime-probe
+borobudur-sunrise-mist	Borobudur Sunrise Mist	cities	192	108	15	square	dots	15.00	ambient
+bosphorus-mosque-skyline	Bosphorus Mosque Skyline	cities	192	108	15	square	dots	56.47	cross
+bouncing-balls	Bouncing Balls	motion-lab	80	30	30	text	original	10.00	runtime-probe
+bouncing-letters	Bouncing Letters	lettering	72	21	30	text	original	9.50	runtime-probe
+bouncing-slime	Bouncy Green Slime	mascots	60	26	30	text	original	9.90	runtime-probe
+box-plot-live	Latency Box Plots	live-data	84	24	12	text	original	15.00	ambient
+breaking-news-ticker	Breaking News Ticker	lettering	96	26	30	text	original	32.00	runtime-probe
+brians-brain	Brian's Brain	algorithms	96	34	20	text	original	45.00	t/div
+brick-breaker	Brick Breaker	arcade	62	26	30	text	original	75.00	runtime-probe
+bubble-chart-moving	Wealth and Health Bubbles	live-data	88	30	24	text	original	14.00	runtime-probe
+bubble-tea-pearls	Bubble Tea Pearls	food	58	40	24	text	original	8.98	trig
+burger-assembly	Burger Stack Build	food	72	38	24	text	original	11.00	runtime-probe
+burning-title	Burning Title	lettering	112	32	24	text	original	15.00	ambient
+butterfly	Butterfly	animals	96	34	24	text	original	14.96	trig
+cake-icing-turntable	Cake Icing Turntable	food	66	36	24	text	original	15.00	runtime-probe
+calculator-app	Calculator Keypad	screens	48	31	24	text	original	20.04	runtime-probe
+calendar-month	Calendar Month	screens	84	22	12	text	original	15.00	ambient
+calendar-year-heatmap	Twelve Month Heatmap	live-data	100	24	20	text	original	15.00	runtime-probe
+camel-caravan-dusk	Camel Caravan Dusk	landscapes	192	108	15	square	dots	15.00	ambient
+campfire-under-stars	Campfire Under Stars	landscapes	100	36	24	text	original	8.00	trig
+campfire	Campfire	weather	80	34	24	text	original	8.00	trig
+canal-golden-hour	Golden Canal Gondola	landscapes	192	108	15	square	dots	34.00	const:P
+canary-rollout	Canary Rollout Gates	explainers	100	28	24	text	original	15.00	ambient
+candle-flame	Candle Flame	things	56	36	24	text	original	15.00	ambient
+candlestick-chart	Candlestick Chart	live-data	78	23	20	text	original	8.00	trig
+cassette-tape-loader	Cassette Tape Loading	retro	84	32	25	text	original	20.00	runtime-probe
+cassette-tape-reels	Cassette Tape Reels	music	92	32	30	text	original	30.00	runtime-probe
+castle-bridge-dawn	Castle Bridge Dawn	cities	192	108	15	square	dots	24.00	runtime-probe
+cdn-cache	Edge Cache Hit Miss	explainers	100	26	24	text	original	26.00	runtime-probe
+chai-stall-dawn	Roadside Chai Dawn	india	192	108	15	square	dots	9.60	runtime-probe
+chalkboard-lettering	Chalkboard Lettering	lettering	96	28	30	text	original	41.14	runtime-probe
+chameleon-fly	Chameleon and the Fly	animals	90	30	30	text	original	8.00	runtime-probe
+charles-bridge-dawn	Charles Bridge Dawn	cities	192	108	15	square	dots	15.00	ambient
+charminar-night-bazaar	Charminar Night Bazaar	india	192	108	15	square	dots	15.00	ambient
+chat-thread	Chat Thread	screens	60	28	24	text	original	17.05	runtime-probe
+checkout-payment-flow	Checkout Payment Flow	screens	80	23	24	text	original	16.00	runtime-probe
+cherry-blossom-river	Cherry Blossom River	landscapes	96	36	20	text	original	16.67	cross
+chess-replay	Chess Replay	arcade	86	28	12	text	original	47.90	runtime-probe
+chichen-itza-equinox	Chichen Itza Equinox	cities	192	108	15	square	dots	24.00	runtime-probe
+chiptune-tracker	Chiptune Tracker	retro	100	32	24	text	original	39.38	runtime-probe
+chladni-figures	Chladni Figures	motion-lab	84	36	24	text	original	12.00	runtime-probe
+chocolate-fountain	Chocolate Fountain	food	66	40	24	text	original	7.00	runtime-probe
+christmas-tree	Christmas Tree	occasions	80	38	15	text	original	8.00	trig
+ci-pipeline	CI Pipeline	explainers	96	19	15	text	original	11.90	runtime-probe
+cinema-title-card	Silent Film Title Card	lettering	96	30	24	text	original	8.50	runtime-probe
+circuit-breaker	Circuit Breaker States	explainers	100	26	24	text	original	24.00	runtime-probe
+circuit-lap-racer	Circuit Lap Racer	arcade	86	32	24	text	original	29.92	trig
+circuit-trace	Circuit Trace	frames	96	8	24	text	original	15.00	ambient
+cliff-lighthouse-night	Cliff Lighthouse Night	landscapes	192	108	15	square	dots	8.00	trig
+cliff-village-sea	Whitewashed Cliff Village	landscapes	192	108	15	square	dots	32.00	cross
+clifford-attractor	Clifford Attractor	algorithms	96	36	24	text	original	30.00	const:P
+clockwork-gears	Clockwork Gears	things	96	38	24	text	original	15.00	ambient
+cloth-flag	Waving Flag	motion-lab	92	32	24	text	original	8.98	trig
+cloud-drift	Cloud Drift	weather	100	32	20	text	original	15.00	ambient
+cluster-rollout	Rolling Deployment	screens	92	26	20	text	original	15.00	runtime-probe
+cocktail-shake-pour	Cocktail Shaker Pour	food	70	38	24	text	original	12.00	runtime-probe
+code-editor	Code Editor	screens	86	30	30	text	original	16.88	runtime-probe
+coffee-steam	Coffee Mug	things	64	34	24	text	original	15.00	ambient
+coin-run-platformer	Coin Run Platformer	arcade	80	24	30	text	original	60.00	runtime-probe
+colonising-tree	Space Colonisation Tree	algorithms	90	36	24	text	original	17.00	runtime-probe
+color-picker-sliders	Color Picker Sliders	screens	72	22	24	text	original	16.00	runtime-probe
+colosseum-golden-hour	Colosseum Golden Hour	cities	192	108	15	square	dots	30.00	runtime-probe
+comet	Comet Crossing	cosmos	100	36	24	text	original	16.00	runtime-probe
+command-palette	Command Palette	screens	80	24	24	text	original	13.00	runtime-probe
+compiler-output	Compiler Warnings	screens	86	28	24	text	original	12.34	runtime-probe
+computer-lab-terminals	School Computer Lab	retro	112	36	20	text	original	9.00	const:P
+concert-stage-crowd	Concert Stage Crowd	music	110	36	30	text	original	8.00	trig
+conductor-baton-beats	Conductor Baton Beats	music	92	32	30	text	original	40.00	dynamic
+consistent-hash-ring	Consistent Hash Ring	explainers	96	32	24	text	original	25.00	runtime-probe
+constellation-word	Constellation Lettering	lettering	100	30	24	text	original	12.00	t/div
+contributors-wall	Contributors Wall	occasions	90	28	20	text	original	12.00	meta.loop
+cool-sun-shades	Sun in Sunglasses	mascots	64	30	24	text	original	13.00	runtime-probe
+copper-bar-scroller	Copper Bar Demo	retro	100	34	30	text	original	75.00	runtime-probe
+core-memory-plane	Magnetic Core Plane	retro	110	30	24	text	original	15.54	runtime-probe
+cotton-candy-spin	Cotton Candy Spinner	food	70	40	24	text	original	10.00	runtime-probe
+countdown-timer	Countdown Timer	lettering	56	26	30	text	original	13.50	runtime-probe
+coverage-report	Coverage Report	screens	84	25	24	text	original	12.00	runtime-probe
+cpu-cores	CPU Monitor	live-data	80	22	8	text	original	29.92	trig
+crate-pusher	Crate Pusher Puzzle	arcade	60	22	16	text	original	38.80	runtime-probe
+crt-roll	CRT Test Card	demoscene	90	34	24	text	original	8.00	trig
+crystal-grains	Crystal Grain Growth	algorithms	96	34	24	text	original	15.00	const:P
+cuckoo-clock	Cuckoo Clock	things	64	38	24	text	original	9.00	runtime-probe
+cyberpunk-alley	Neon Alley	landscapes	100	36	24	text	original	10.00	cross
+cylinder	Cylinder	solids	56	30	30	text	original	20.94	trig
+dancing-cactus	Dancing Pot Cactus	mascots	56	30	24	text	original	15.00	ambient
+data-flow	ETL Data Flow	explainers	96	24	24	text	original	14.40	runtime-probe
+data-table	Data Table	screens	82	21	24	text	original	16.00	runtime-probe
+date-range-picker	Date Range Picker	screens	66	21	24	text	original	13.00	runtime-probe
+db-replication	Primary Replica Sync	explainers	100	30	24	text	original	28.00	runtime-probe
+debug-duck-bob	Rubber Duck Debugger	mascots	64	28	24	text	original	10.80	runtime-probe
+debugging-bug	Bug With a Magnifier	mascots	64	28	24	text	original	16.00	runtime-probe
+decode-reveal	Decode Reveal	lettering	90	22	24	text	original	15.00	ambient
+delivery-route-tracker	Delivery Route Tracker	screens	90	28	24	text	original	18.00	runtime-probe
+departures-hall-board	Departures Hall Board	lettering	100	28	20	text	original	15.00	ambient
+desert-buttes-road	Desert Buttes Road	landscapes	192	108	15	square	dots	14.00	runtime-probe
+desert-camp-milky-way	Desert Camp Milky Way	landscapes	192	108	15	square	dots	24.00	runtime-probe
+desert-dunes	Desert Dunes	landscapes	96	36	20	text	original	15.00	ambient
+desert-fort-camels	Thar Fort Caravan	india	192	108	15	square	dots	32.00	cross
+desert-needle-skyline	Desert Needle Skyline	cities	192	108	15	square	dots	7.00	t/div
+desert-oasis-palms	Desert Oasis Palms	landscapes	192	108	15	square	dots	36.00	runtime-probe
+desk-fan	Desk Fan	things	60	38	30	text	original	10.47	trig
+dhol-baraat-drummer	Baraat Dhol Night	india	100	36	20	text	original	10.20	t/div
+dialup-handshake	Dial-Up Handshake	screens	84	28	24	text	original	18.00	runtime-probe
+digital-clock	Digital Clock	lettering	72	16	12	text	original	15.00	ambient
+dijkstra-path	Dijkstra Shortest Path	explainers	96	27	24	text	original	21.41	runtime-probe
+dino-runner	Desert Runner	arcade	84	24	30	text	original	75.00	runtime-probe
+disk-partitioner	Partition Editor	screens	82	27	20	text	original	16.00	runtime-probe
+diwali-diyas	Diwali Diyas	occasions	96	38	20	text	original	8.00	trig
+dj-decks-crossfader	DJ Decks Crossfader	music	110	34	30	text	original	16.00	runtime-probe
+dla-growth	Diffusion Aggregation	algorithms	90	34	24	text	original	22.00	const:P
+dna-replication-fork	DNA Replication Fork	science	104	30	20	text	original	9.00	const:P
+dns-resolution	DNS Lookup Path	explainers	100	28	24	text	original	17.40	runtime-probe
+dns-resolver-chain	DNS Resolver Chain	screens	96	28	24	text	original	12.60	runtime-probe
+donut-chart	Donut Chart	live-data	64	24	24	text	original	12.00	const:P
+doppler-effect	Doppler Effect Siren	science	100	30	24	text	original	15.00	ambient
+dosa-tawa-spread	Dosa On The Tawa	india	90	34	20	text	original	13.00	const:P
+dot-matrix-banner	Dot Matrix Banner	retro	72	36	24	text	original	45.60	runtime-probe
+dotted-rule	Pulsing Dot Rule	frames	90	3	24	text	original	8.00	trig
+double-helix	Double Helix	solids	52	36	30	text	original	15.00	ambient
+double-line-frame	Double Line Frame	frames	72	9	24	text	original	8.00	trig
+double-pendulum	Double Pendulum	motion-lab	72	34	30	text	original	24.00	runtime-probe
+doughnut-glazing-line	Doughnut Glazing Line	food	100	30	24	text	original	15.00	ambient
+download-queue	Download Queue	screens	80	24	20	text	original	15.00	runtime-probe
+dragon-curve	Dragon Curve	algorithms	84	36	30	text	original	14.05	runtime-probe
+drum-machine-sequencer	Drum Machine Sequencer	music	96	30	30	text	original	15.50	dynamic
+earth-rotating	Rotating Earth	cosmos	96	40	20	text	original	15.00	ambient
+east-river-bridge-sunrise	East River Bridge Sunrise	cities	192	108	15	square	dots	24.00	runtime-probe
+easter-eggs	Easter Eggs	occasions	80	30	20	text	original	8.00	trig
+eclipse	Solar Eclipse	cosmos	96	38	24	text	original	16.00	runtime-probe
+eid-moon	Eid Crescent	occasions	100	36	15	text	original	10.47	trig
+elephants-at-waterhole	Elephants At Waterhole	landscapes	192	108	15	square	dots	8.00	runtime-probe
+ellora-rock-temple	Ellora Rock Temple	india	192	108	15	square	dots	16.00	runtime-probe
+empty-access-denied	Access Denied Padlock	empty-states	56	22	24	text	original	11.00	runtime-probe
+empty-all-caught-up	All Caught Up Check	empty-states	56	20	24	text	original	12.00	runtime-probe
+empty-broken-link-cloud	Broken Link Cloud	empty-states	56	20	24	text	original	13.96	trig
+empty-clipboard-copied	Copied To Clipboard	empty-states	56	20	24	text	original	13.00	runtime-probe
+empty-cloud-saved	Saved To Cloud Tick	empty-states	56	20	24	text	original	8.00	runtime-probe
+empty-cobweb-folder	Cobweb Empty Folder	empty-states	56	20	20	text	original	23.00	dynamic
+empty-construction-crane	Construction Crane Panel	empty-states	60	20	24	text	original	7.00	const:P
+empty-inbox-plane	Empty Inbox Plane	empty-states	56	20	24	text	original	7.00	dynamic
+empty-no-results	No Search Results	empty-states	56	20	20	text	original	9.00	runtime-probe
+empty-offline-plug	Unplugged Offline Cable	empty-states	60	20	24	text	original	12.00	runtime-probe
+empty-onboarding-flag	Onboarding Flag Planted	empty-states	56	20	24	text	original	7.50	runtime-probe
+empty-payment-failed	Payment Declined Shake	empty-states	60	20	24	text	original	12.00	runtime-probe
+empty-payment-success	Payment Success Card	empty-states	60	20	24	text	original	7.00	runtime-probe
+empty-rate-limited	Rate Limit Hourglass	empty-states	62	18	20	text	original	33.00	runtime-probe
+empty-reconnecting	Reconnecting Signal Bars	empty-states	56	20	24	text	original	11.80	runtime-probe
+empty-rocket-countdown	Coming Soon Rocket	empty-states	60	18	24	text	original	14.00	runtime-probe
+empty-session-expired	Session Expired Clock	empty-states	56	20	24	text	original	12.00	t/div
+empty-smoking-server	Smoking Server Box	empty-states	56	21	20	text	original	7.69	cross
+empty-task-confetti	Task Done Confetti	empty-states	56	20	24	text	original	13.00	runtime-probe
+empty-trash-lid	Trash Lid Closing	empty-states	56	20	24	text	original	8.00	runtime-probe
+empty-upload-tray	Upload Into Tray	empty-states	56	20	24	text	original	11.00	runtime-probe
+empty-welcome-door	Welcome Door Opening	empty-states	56	23	24	text	original	13.00	runtime-probe
+end-credits-roll	End Credits Roll	lettering	72	30	24	text	original	15.00	ambient
+endless-corridor	Endless Corridor	demoscene	96	32	30	text	original	20.27	trig
+energy-pyramid	Food Chain Energy Pyramid	science	96	30	20	text	original	25.00	dynamic
+er-diagram	ER Diagram	explainers	90	23	20	text	original	8.80	t/div
+espresso-pour	Espresso Machine Pour	things	72	34	24	text	original	11.00	runtime-probe
+extruded-word-spin	Extruded Word Spin	lettering	104	32	30	text	original	10.47	trig
+fairy-chimney-balloons	Fairy Chimney Balloons	cities	192	108	15	square	dots	30.00	trig
+falling-leaves	Falling Leaves	weather	96	34	24	text	original	8.00	trig
+falling-sand	Falling Sand	motion-lab	80	32	30	text	original	24.00	runtime-probe
+fern-fractal	Fern Fractal	weather	90	38	20	text	original	15.00	const:CYCLE
+ferris-wheel	Ferris Wheel	things	92	40	24	text	original	8.00	trig
+festival-speaker-stack	Festival Speaker Stack	music	92	36	30	text	original	8.33	cross
+file-tree	File Tree	screens	54	26	20	text	original	18.30	runtime-probe
+film-projector	Film Projector	things	90	32	24	text	original	15.00	ambient
+fireflies	Firefly Meadow	weather	96	34	20	text	original	8.00	trig
+fireworks	Fireworks	demoscene	96	34	30	text	original	8.00	trig
+fjord-ferry-passage	Fjord Ferry Passage	landscapes	192	108	15	square	dots	24.00	runtime-probe
+flame-graph	Profiler Flame Graph	screens	100	26	20	text	original	14.00	runtime-probe
+flip-dot-display	Flip Dot Board	lettering	124	21	30	text	original	18.50	dynamic
+floating-islands	Floating Islands	landscapes	100	36	20	text	original	15.71	trig
+flock-of-birds	Murmuration	animals	100	36	24	text	original	30.00	trig
+floppy-drive-read	Floppy Disk Copier	retro	96	30	24	text	original	20.80	runtime-probe
+flow-field	Flow Field	algorithms	92	36	24	text	original	15.00	ambient
+flowchart	Flowchart	explainers	88	26	24	text	original	14.10	runtime-probe
+fluid-smoke	Rising Smoke	motion-lab	72	40	24	text	original	8.00	trig
+form-validation-errors	Form Validation Errors	screens	70	27	24	text	original	14.50	runtime-probe
+fortune-cookie-terminal	Terminal Fortune Cookie	lettering	72	24	24	text	original	36.48	runtime-probe
+friendly-ghost-float	Friendly Floating Ghost	mascots	60	28	24	text	original	8.00	runtime-probe
+frog-hop-crossing	Frog Hop Crossing	arcade	64	28	20	text	original	75.00	runtime-probe
+front-panel-switches	Front Panel Toggle Programming	retro	100	26	24	text	original	15.00	ambient
+fruit-bowl-apple-roll	Fruit Bowl Apple Roll	food	78	34	24	text	original	9.00	runtime-probe
+fuji-dawn-lake	Fuji Dawn Lake	landscapes	192	108	15	square	dots	30.00	trig
+funnel-conversion	Signup Funnel	live-data	80	24	24	text	original	14.00	runtime-probe
+game-of-life	Game of Life	algorithms	96	36	12	text	original	15.00	ambient
+ganesh-utsav-procession	Ganesh Utsav Procession	india	100	38	20	text	original	8.00	trig
+ganges-dawn	Ganges Dawn	landscapes	100	36	20	text	original	30.00	trig
+gantt-chart	Gantt Chart	explainers	94	24	20	text	original	14.00	const:LOOP
+gauge-cluster	Server Gauge Cluster	live-data	96	24	20	text	original	15.00	ambient
+gem-cascade	Gem Cascade	arcade	60	24	20	text	original	75.00	runtime-probe
+ghat-evening-aarti	Ghat Evening Aarti	india	192	108	15	square	dots	8.00	trig
+giraffes-below-peak	Giraffes Below The Peak	landscapes	192	108	15	square	dots	15.00	ambient
+git-branching	Git Branch Graph	explainers	96	17	24	text	original	14.00	const:LOOP
+git-log-graph	Git Log Graph	screens	84	24	12	text	original	15.00	ambient
+giza-pyramids-sunset	Giza Pyramids Sunset	cities	192	108	15	square	dots	22.00	runtime-probe
+glacier-calving-front	Glacier Calving Front	landscapes	192	108	15	square	dots	16.00	runtime-probe
+glacier-lagoon-ice	Glacier Lagoon Ice	landscapes	192	108	15	square	dots	12.00	runtime-probe
+glitch-title-settle	Glitch Title Settle	lettering	100	24	30	text	original	15.00	ambient
+goa-shack-sunset	Goa Shack Sunset	india	192	108	15	square	dots	38.40	cross
+goal-progress-rings	Daily Goal Rings	live-data	88	22	20	text	original	12.00	runtime-probe
+golden-gate-fog	Bridge in the Fog	landscapes	100	36	20	text	original	30.00	trig
+golden-pavilion-pond	Golden Pavilion Pond	cities	192	108	15	square	dots	15.00	ambient
+golden-shrine-pool	Golden Shrine Pool	india	192	108	15	square	dots	8.00	trig
+goldfish-tank	Goldfish Tank	animals	84	34	24	text	original	8.98	trig
+gradient-descent	Gradient Descent Contours	explainers	104	30	24	text	original	13.30	runtime-probe
+grand-canyon-rim	Grand Canyon Rim	landscapes	192	108	15	square	dots	8.00	trig
+granite-towers-lake	Granite Towers Lake	landscapes	192	108	15	square	dots	8.33	cross
+granite-valley-falls	Granite Valley Falls	landscapes	192	108	15	square	dots	30.00	runtime-probe
+graphic-eq-peak-hold	Graphic EQ Peak Hold	music	92	30	30	text	original	8.98	trig
+great-wall-sunset	Great Wall Sunset	landscapes	192	108	15	square	dots	18.00	runtime-probe
+green-word-processor	Green Screen Word Processor	retro	80	25	24	text	original	26.48	runtime-probe
+group-chat-transcript	Group Chat Transcript	lettering	64	30	24	text	original	25.97	runtime-probe
+growing-tree	Growing Tree	weather	90	36	24	text	original	18.00	const:CYCLE
+guitar-fretting-hand	Guitar Fretting Hand	music	108	30	30	text	original	15.00	ambient
+gully-cricket-match	Gully Cricket Over	india	100	34	24	text	original	12.80	t/div
+gyroscope-rings	Gimbal Gyroscope	solids	70	36	30	text	original	15.00	ambient
+halloween-pumpkin	Jack O Lantern	occasions	90	36	20	text	original	8.00	trig
+hampi-boulder-ruins	Hampi Boulder Ruins	india	192	108	15	square	dots	8.00	trig
+harbour-gateway-mumbai	Harbour Gateway Mumbai	india	192	108	15	square	dots	8.00	trig
+harbour-neon-skyline	Neon Harbour Ferry	landscapes	192	108	15	square	dots	48.00	cross
+harbour-sails-opera	Harbour Sails Opera	cities	192	108	15	square	dots	15.00	ambient
+havana-pastel-street	Havana Pastel Cruisers	cities	192	108	15	square	dots	8.00	trig
+hawa-mahal-morning	Hawa Mahal Morning	landscapes	96	38	20	text	original	23.33	cross
+headphones-sound-waves	Headphones Sound Waves	music	84	32	30	text	original	15.00	ambient
+heap-map	Heap Allocator Map	screens	84	28	20	text	original	13.70	runtime-probe
+heart-3d	Heart 3D	solids	64	30	30	text	original	11.42	trig
+heart-blood-flow	Heart Blood Flow	science	100	34	24	text	original	15.00	ambient
+heartbeat-rule	Heartbeat Rule	frames	96	7	30	text	original	9.00	dynamic
+heatmap-grid	Contribution Heatmap	live-data	112	14	30	text	original	15.00	ambient
+hilbert-curve	Hilbert Curve	algorithms	68	34	30	text	original	14.50	runtime-probe
+hill-street-cable-car	Hill Street Cable Car	cities	192	108	15	square	dots	20.00	const:P
+hill-train-kanchenjunga	Hill Train Kanchenjunga	india	192	108	15	square	dots	15.00	ambient
+himalaya-peaks	Himalaya Peaks	landscapes	100	36	20	text	original	8.00	trig
+himalayan-flower-valley	Himalayan Flower Valley	india	192	108	15	square	dots	40.00	t/div
+histogram	Histogram	live-data	76	24	24	text	original	10.00	const:P
+holi-colors	Holi Colours	occasions	96	34	20	text	original	12.00	const:P
+holo-grid-sphere	Holographic Grid Sphere	demoscene	84	34	30	text	original	15.00	ambient
+hourglass	Hourglass	things	70	36	24	text	original	9.00	runtime-probe
+houseboat-backwater-dusk	Houseboat Backwater Dusk	india	192	108	15	square	dots	12.00	runtime-probe
+howrah-bridge-dawn	Howrah Bridge Dawn	india	192	108	15	square	dots	20.00	t/div
+hummingbird-hibiscus	Hummingbird at Hibiscus	animals	88	32	30	text	original	9.00	runtime-probe
+hyperspace-jump	Hyperspace Jump	demoscene	96	32	30	text	original	10.00	const:P
+ice-crack-letters	Shattering Ice Letters	lettering	96	28	30	text	original	9.50	runtime-probe
+icosahedron	Icosahedron	solids	56	28	30	text	original	15.00	ambient
+ide-debugger-stepping	Debugger Stepping	screens	104	28	24	text	original	14.00	runtime-probe
+idea-lightbulb	Bright Idea Bulb	mascots	56	30	24	text	original	8.00	runtime-probe
+image-layer-pull	Container Layer Pull	screens	90	20	24	text	original	15.00	runtime-probe
+imperial-palace-snow	Imperial Palace Snow	cities	192	108	15	square	dots	15.00	ambient
+inbox-list	Inbox List	screens	84	24	24	text	original	7.20	runtime-probe
+india-gate-evening	India Gate Evening	india	192	108	15	square	dots	30.00	runtime-probe
+infra-plan-diff	Infra Plan and Apply	screens	90	30	24	text	original	14.44	runtime-probe
+ink-in-water	Ink in Water	demoscene	96	34	24	text	original	15.00	const:P
+install-log	Install Log	screens	80	24	24	text	original	13.00	runtime-probe
+island-abbey-tide	Island Abbey Tide	cities	192	108	15	square	dots	30.00	t/div
+island-church-lake	Island Church Lake	cities	192	108	15	square	dots	8.00	trig
+jelly-bounce	Jelly Bounce	motion-lab	80	30	30	text	original	9.00	const:P
+jellyfish	Jellyfish	animals	84	38	24	text	original	20.94	trig
+juggling-octopus	Juggling Octopus	mascots	64	30	30	text	original	9.20	runtime-probe
+julia-set	Julia Set	algorithms	84	36	24	text	original	15.00	ambient
+jungle-temple-mist	Jungle Temple Mist	cities	192	108	15	square	dots	16.00	t/div
+kaleidoscope	Kaleidoscope	demoscene	80	32	24	text	original	20.94	trig
+kanban-board	Kanban Board	screens	86	29	24	text	original	13.40	runtime-probe
+karaoke-lyrics	Karaoke Lyrics	lettering	78	22	30	text	original	36.83	runtime-probe
+kerala-backwaters	Kerala Backwaters	landscapes	100	36	20	text	original	8.00	trig
+keyboard-keypress	Keyboard Keypress	screens	98	25	24	text	original	12.21	runtime-probe
+kinetic-word-slam	Kinetic Word Slam	lettering	100	28	30	text	original	15.00	ambient
+kite-festival	Kite Festival	occasions	100	36	20	text	original	12.57	trig
+klein-bottle	Klein Bottle	solids	72	36	30	text	original	20.27	trig
+koi-pond-ripples	Koi Pond Ripples	animals	92	34	24	text	original	30.00	trig
+kolkata-tram-morning	Kolkata Tram Morning	india	192	108	15	square	dots	15.00	ambient
+kyoto-pagoda-dusk	Pagoda Lantern Lane	cities	192	108	15	square	dots	8.00	trig
+l-system-plant	L-System Plant	algorithms	80	38	24	text	original	12.50	dynamic
+ladakh-crag-monastery	Crag Monastery Flags	india	192	108	15	square	dots	8.00	trig
+lagoon-overwater-huts	Lagoon Overwater Huts	landscapes	192	108	15	square	dots	15.71	trig
+lake-palace-udaipur	Lake Palace Udaipur	india	192	108	15	square	dots	18.00	runtime-probe
+lands-end-sunrise	Lands End Sunrise	india	192	108	15	square	dots	40.00	runtime-probe
+langtons-ant	Langton's Ant	algorithms	96	36	24	text	original	40.00	dynamic
+laptop-typing-cat	Cat at the Keyboard	mascots	64	28	24	text	original	13.80	runtime-probe
+laser-carved-title	Laser Engraved Plate	lettering	96	26	30	text	original	7.87	runtime-probe
+lattu-spinning-top	Lattu Spinning Top	india	80	30	24	text	original	16.98	trig
+lava-cracks	Lava Crust Cracks	demoscene	96	32	24	text	original	25.13	trig
+lava-lamp	Lava Lamp	things	48	40	24	text	original	15.00	ambient
+lava-meets-ocean	Lava Meets Ocean	landscapes	192	108	15	square	dots	10.00	runtime-probe
+lavender-fields	Lavender Fields	landscapes	100	36	20	text	original	12.57	trig
+lcd-handheld-game	Pocket LCD Rain Catch	retro	72	36	20	text	original	41.60	runtime-probe
+leaderboard	Leaderboard	live-data	64	25	20	text	original	30.00	runtime-probe
+leaning-tower-square	Leaning Tower Square	cities	192	108	15	square	dots	8.00	cross
+leaping-dolphins	Leaping Dolphins	animals	96	32	24	text	original	15.00	ambient
+led-matrix-scroller	LED Matrix Scroller	lettering	120	20	30	text	original	15.00	ambient
+lemonade-stand-pour	Lemonade Stand Pour	food	84	38	24	text	original	9.00	runtime-probe
+liberty-harbor-dawn	Harbor Liberty Dawn	cities	192	108	15	square	dots	15.00	ambient
+lighthouse-beam	Lighthouse Lamp Room	things	96	40	24	text	original	8.00	trig
+lighthouse-storm	Lighthouse Storm	landscapes	96	36	24	text	original	7.00	runtime-probe
+lightning-storm	Lightning Storm	weather	96	34	24	text	original	8.00	const:PERIOD
+limestone-bay-junks	Limestone Bay Junks	landscapes	192	108	15	square	dots	8.00	trig
+line-chart-live	Live Line Chart	live-data	76	22	24	text	original	20.94	trig
+liquid-chrome	Liquid Chrome	demoscene	88	32	30	text	original	20.00	dynamic
+liquid-fill-letters	Liquid Fill Letters	lettering	92	28	30	text	original	9.00	runtime-probe
+lissajous	Lissajous Scope	motion-lab	80	32	30	text	original	12.00	runtime-probe
+lit-sphere	Lit Sphere	solids	60	30	30	text	original	15.00	ambient
+living-root-bridge	Living Root Bridge	india	192	108	15	square	dots	22.00	runtime-probe
+load-balancer	Load Balancer	explainers	90	25	24	text	original	21.60	runtime-probe
+login-form	Login Form	screens	56	26	24	text	original	10.50	runtime-probe
+lorenz-attractor	Lorenz Butterfly	algorithms	84	34	30	text	original	34.62	cross
+lotus-temple-dusk	Lotus Temple Dusk	india	192	108	15	square	dots	24.00	t/div
+lru-cache	LRU Cache Eviction	explainers	100	24	24	text	original	27.50	runtime-probe
+lunar-base	Lunar Base	landscapes	100	36	20	text	original	8.98	trig
+lunar-eclipse-geometry	Lunar Eclipse Geometry	science	104	30	20	text	original	24.00	t/div
+lunar-new-year	Dragon Dance	occasions	100	34	20	text	original	8.00	trig
+lungs-breathing	Breathing Lungs	science	92	32	24	text	original	10.00	dynamic
+machu-picchu-cloud	Machu Picchu Morning Cloud	cities	192	108	15	square	dots	15.00	ambient
+magnet-field-lines	Magnetic Field Lines	motion-lab	96	34	24	text	original	24.00	const:P
+mainframe-lamp-console	Mainframe Lamp Console	retro	100	32	20	text	original	22.00	runtime-probe
+maintenance-mode	Maintenance Mode	screens	92	26	24	text	original	15.00	runtime-probe
+mandelbrot-zoom	Mandelbrot Zoom	algorithms	84	36	24	text	original	26.00	const:P
+mangrove-tiger-creek	Mangrove Tiger Creek	india	192	108	15	square	dots	10.00	runtime-probe
+mapreduce-wordcount	MapReduce Word Count	explainers	110	28	24	text	original	18.00	runtime-probe
+marching-ants-frame	Marching Ants Frame	frames	60	9	20	text	original	8.00	dynamic
+marching-snare-drum	Marching Snare Drum	music	84	34	30	text	original	15.00	ambient
+marine-drive-necklace	Marine Drive Necklace	cities	192	108	15	square	dots	15.00	ambient
+market-auto-rickshaws	Bazaar Rickshaw Rush	india	192	108	15	square	dots	13.71	cross
+marquee-sign	Marquee Sign	lettering	84	17	24	text	original	15.00	ambient
+marrakech-rooftop-dusk	Marrakech Rooftop Dusk	cities	192	108	15	square	dots	16.00	runtime-probe
+mars-colony	Mars Colony	landscapes	100	36	20	text	original	17.95	trig
+matrix-rain	Digital Rain	demoscene	84	30	24	text	original	15.00	ambient
+maze-builder	Maze Builder	algorithms	82	35	30	text	original	15.00	ambient
+maze-chase	Maze Chase	arcade	42	23	20	text	original	75.00	runtime-probe
+mehndi-hand-design	Mehndi Hand Design	india	84	38	20	text	original	18.00	const:P
+melting-ice-cream-cone	Melting Ice Cream Cone	food	60	38	24	text	original	15.00	ambient
+merge-conflict-resolver	Merge Conflict Resolver	screens	104	26	24	text	original	13.00	runtime-probe
+message-queue	Job Queue Workers	explainers	100	28	24	text	original	32.00	runtime-probe
+metaballs	Metaballs	demoscene	88	30	30	text	original	8.00	trig
+meteor-shower	Meteor Shower Lake	cosmos	104	36	30	text	original	8.00	dynamic
+metronome	Metronome	things	52	36	30	text	original	8.00	dynamic
+midi-step-sequencer	MIDI Step Sequencer	retro	100	30	30	text	original	32.54	runtime-probe
+mind-map	Mind Map	explainers	100	30	24	text	original	10.00	const:LOOP
+minesweeper	Mine Sweeper	arcade	53	22	15	text	original	15.00	ambient
+mitosis-stages	Mitosis Stages	science	96	32	20	text	original	21.60	runtime-probe
+moai-coast-sunset	Moai Coast Sunset	cities	192	108	15	square	dots	8.98	trig
+mobius-strip	Mobius Strip	solids	66	30	30	text	original	17.95	trig
+modal-dialog	Modal Dialog	screens	76	24	24	text	original	10.00	runtime-probe
+modal-editor	Modal Editor Session	screens	80	26	24	text	original	11.66	runtime-probe
+modular-synth-patch	Modular Synth Patch	music	110	34	30	text	original	7.00	t/div
+moon-phases	Moon Phases	cosmos	90	38	20	text	original	18.00	t/div
+moon-tides	Moon And Tides	science	100	32	20	text	original	8.00	t/div
+moonlit-mausoleum	Moonlit Mausoleum	landscapes	192	108	15	square	dots	20.00	runtime-probe
+moonlit-sea	Moonlit Sea	landscapes	96	36	20	text	original	8.00	trig
+morse-signal	Morse Signal	lettering	76	22	30	text	original	33.32	runtime-probe
+mountain-sunrise	Mountain Sunrise	landscapes	96	36	20	text	original	40.00	t/div
+mumbai-monsoon-street	Mumbai Monsoon Street	india	192	108	15	square	dots	32.50	cross
+munnar-tea-mist	Tea Hills Mist	india	192	108	15	square	dots	8.00	trig
+mysore-palace-lights	Mysore Palace Lights	india	192	108	15	square	dots	16.00	runtime-probe
+nebula-drift	Nebula Drift	cosmos	100	38	20	text	original	8.00	trig
+neon-border	Neon Border	frames	84	9	24	text	original	15.00	ambient
+neon-city-rain	Neon City Rain	landscapes	100	36	24	text	original	8.00	trig
+neon-jukebox	Neon Jukebox	things	64	36	24	text	original	7.14	cross
+neon-sign-flicker	Neon Sign Flicker	lettering	80	25	24	text	original	9.20	t/div
+network-topology	Network Topology	explainers	84	26	24	text	original	13.20	runtime-probe
+network-traffic	Network Traffic	live-data	80	23	15	text	original	15.00	ambient
+network-waterfall	Request Waterfall	screens	104	28	24	text	original	9.00	runtime-probe
+neural-forward-pass	Neural Net Forward Pass	explainers	104	30	24	text	original	20.00	runtime-probe
+new-year-countdown	New Year Countdown	occasions	100	34	24	text	original	14.00	runtime-probe
+newtons-cradle	Newtons Cradle	motion-lab	92	32	30	text	original	19.50	dynamic
+nile-felucca-sunset	Nile Felucca Sunset	cities	192	108	15	square	dots	8.00	trig
+nitrogen-cycle	Nitrogen Cycle	science	100	32	20	text	original	7.00	t/div
+nixie-tube-counter	Nixie Tube Clock	lettering	100	23	30	text	original	15.00	ambient
+northern-lights	Northern Lights	landscapes	96	36	20	text	original	8.00	trig
+number-tile-merge	Number Tile Merge	arcade	72	22	20	text	original	75.00	runtime-probe
+nyc-skyline-night	City Skyline Night	landscapes	104	36	15	text	original	8.00	trig
+oauth-flow	OAuth Code Flow	explainers	100	24	24	text	original	21.00	dynamic
+ocean-sunset	Ocean Sunset	landscapes	192	108	15	square	dots	15.00	ambient
+ocean-waves	Breaking Waves	weather	100	34	24	text	original	15.00	ambient
+octahedron	Octahedron	solids	48	30	30	text	original	13.96	trig
+octopus	Octopus	animals	86	36	24	text	original	15.71	trig
+odometer-counter	Odometer Counter	lettering	62	14	30	text	original	8.98	trig
+onboarding-stepper	Onboarding Stepper	screens	76	22	24	text	original	16.80	runtime-probe
+onion-domes-snowfall	Onion Domes Snowfall	cities	192	108	15	square	dots	8.98	trig
+orbit-window-earth	Orbit Window Earth	landscapes	192	108	15	square	dots	60.00	cross
+orbital-gravity	Three Body Orbit	motion-lab	96	32	30	text	original	8.43	cross
+orbiting-planets	Orbiting Planets	cosmos	110	38	24	text	original	15.00	ambient
+org-chart	Org Chart	explainers	100	20	24	text	original	11.00	const:LOOP
+oscilloscope-morph	Oscilloscope Wave Morph	music	86	30	30	text	original	20.00	cross
+otp-code-entry	OTP Code Entry	screens	60	19	24	text	original	15.00	runtime-probe
+oven-bread-rise	Oven Bread Rising	food	80	36	20	text	original	14.00	runtime-probe
+owl-blink	Night Owl	animals	76	38	20	text	original	13.00	runtime-probe
+package-publish	Package Publish	screens	96	26	30	text	original	13.00	meta.loop
+packet-sniffer	Packet Capture	screens	100	30	20	text	original	15.00	ambient
+paddle-tennis	Paddle Tennis	arcade	72	24	30	text	original	75.00	runtime-probe
+paddy-buffalo-sunrise	Paddy Buffalo Sunrise	landscapes	192	108	15	square	dots	38.40	cross
+page-404	Lost In Space 404	screens	84	28	20	text	original	8.00	t/div
+page-500	Server Error 500	screens	86	28	20	text	original	12.00	runtime-probe
+palace-gate-lanterns	Palace Gate Lanterns	cities	192	108	15	square	dots	15.71	trig
+pancake-stack-syrup	Pancake Stack Syrup	food	72	38	24	text	original	12.00	runtime-probe
+paper-plane-loop	Loop the Loop Plane	mascots	72	28	30	text	original	7.00	runtime-probe
+paris-rooftops-dusk	Paris Rooftops Dusk	cities	192	108	15	square	dots	20.00	runtime-probe
+paris-rooftops	Paris Rooftops	landscapes	100	36	20	text	original	10.00	cross
+parliament-seats	Election Seat Chart	live-data	90	26	20	text	original	16.00	runtime-probe
+particle-rain-word	Particle Rain Lettering	lettering	100	26	30	text	original	24.00	runtime-probe
+password-strength-meter	Password Strength Meter	screens	62	22	24	text	original	10.34	runtime-probe
+peekaboo-box	Peekaboo Box	mascots	60	28	24	text	original	9.00	runtime-probe
+pen-stroke-word	Fountain Pen Lettering	lettering	96	26	30	text	original	31.81	runtime-probe
+pendulum-wall-clock	Pendulum Wall Clock	things	60	42	24	text	original	12.00	runtime-probe
+pendulum-wave	Pendulum Wave	motion-lab	90	32	30	text	original	36.00	runtime-probe
+penguin-waddle-slide	Penguin Belly Slide	animals	92	32	24	text	original	11.00	runtime-probe
+penrose-growth	Penrose Growth	algorithms	96	36	24	text	original	13.00	const:P
+perspective-crawl	Perspective Text Crawl	lettering	96	34	30	text	original	15.00	ambient
+petra-rose-treasury	Rose Cliff Treasury	cities	192	108	15	square	dots	44.00	const:P
+phosphor-scope-xy	Round Tube XY Scope	retro	100	34	30	text	original	35.00	runtime-probe
+photosynthesis-leaf	Photosynthesis Leaf	science	96	30	20	text	original	15.00	ambient
+piano-keys-melody	Piano Keys Melody	music	96	30	30	text	original	15.00	ambient
+piano-roll-scroll	Piano Roll Scroll	music	100	38	30	text	original	10.00	dynamic
+pie-chart	Pie Chart	live-data	72	26	20	text	original	7.50	runtime-probe
+pipe-flyer	Pipe Flyer	arcade	72	28	30	text	original	75.00	runtime-probe
+pixel-fire	Pixel Fire	demoscene	80	30	30	text	original	15.00	ambient
+pixel-knight-salute	Saluting Pixel Knight	mascots	56	30	24	text	original	7.00	runtime-probe
+pixel-paint-program	Monochrome Paint Program	retro	96	32	24	text	original	20.00	runtime-probe
+pizza-cheese-pull	Pizza Cheese Pull	food	84	38	24	text	original	10.00	runtime-probe
+planet-astronaut-wave	Pocket Planet Astronaut	mascots	64	30	24	text	original	12.00	runtime-probe
+plasma	Sine Plasma	demoscene	88	30	30	text	original	27.32	trig
+pod-autoscaler	Pod Autoscaler	screens	96	28	24	text	original	24.00	runtime-probe
+polar-clock	Polar Ring Clock	live-data	64	30	20	text	original	15.00	ambient
+popcorn-pot-pop	Popcorn Pot	food	76	36	24	text	original	15.00	ambient
+porch-wind-chimes	Porch Wind Chimes	things	72	36	24	text	original	13.96	trig
+post-memory-test	Power-On Memory Count	screens	80	26	24	text	original	13.00	runtime-probe
+potala-palace-dawn	Potala Palace Dawn	cities	192	108	15	square	dots	8.00	trig
+pour-over-drip	Pour Over Drip	food	72	38	24	text	original	12.00	runtime-probe
+pr-merged	Pull Request Merged	screens	88	30	24	text	original	13.00	meta.loop
+pressure-cooker-whistle	Pressure Cooker Whistle	india	72	40	24	text	original	15.00	ambient
+pricing-toggle-table	Pricing Plan Toggle	screens	96	26	24	text	original	10.00	runtime-probe
+prism-dispersion	Prism Dispersion	science	100	30	24	text	original	15.00	ambient
+process-sorter	Process Viewer Sort	screens	96	28	20	text	original	16.00	runtime-probe
+process-task-manager	Process Task Manager	screens	92	26	24	text	original	18.00	runtime-probe
+process-tree	Process Tree Live	screens	76	30	20	text	original	16.00	runtime-probe
+progress-loader	Progress Loader	screens	56	9	15	text	original	9.00	runtime-probe
+projectile-arc	Projectile Arcs	motion-lab	96	32	30	text	original	15.20	runtime-probe
+pubsub-fanout	Pub Sub Fan Out	explainers	100	26	24	text	original	30.00	runtime-probe
+pulse-line	Pulse Line	frames	96	3	30	text	original	15.00	ambient
+punch-card-keypunch	Keypunch Card Deck	retro	90	25	24	text	original	20.80	runtime-probe
+pushkar-camel-fair	Pushkar Camel Fair	india	192	108	15	square	dots	36.00	runtime-probe
+puzzle-cube-turns	Puzzle Cube Turns	solids	64	32	30	text	original	15.00	ambient
+pyramid	Pyramid	solids	56	28	30	text	original	12.57	trig
+quote-of-the-day	Quote Of The Day	lettering	68	17	24	text	original	32.50	dynamic
+qutub-minar-dusk	Qutub Minar Dusk	india	192	108	15	square	dots	14.00	runtime-probe
+radar-chart-morph	Radar Skill Profile	live-data	76	28	24	text	original	8.00	runtime-probe
+radial-sound-bars	Radial Sound Bars	music	84	38	30	text	original	15.00	ambient
+radio-dial-tuning	Radio Dial Tuning	music	100	32	30	text	original	10.00	t/div
+rain-cloud-rainbow	Raincloud Cheers Up	mascots	64	30	24	text	original	12.00	runtime-probe
+rain-formed-word	Written in Rain	lettering	100	30	30	text	original	15.00	ambient
+rain-shower	Rain Shower	weather	96	34	24	text	original	15.00	ambient
+rainbow-arc	Rainbow After Rain	weather	96	34	20	text	original	18.00	const:CYCLE
+rainbow-text	Rainbow Text	lettering	70	25	30	text	original	7.11	cross
+rainbow-warp-road	Rainbow Warp Road	demoscene	96	32	30	text	original	23.27	trig
+rainforest-falls-mist	Rainforest Falls Mist	landscapes	192	108	15	square	dots	21.33	cross
+rainforest-river-canoe	Rainforest River Canoe	landscapes	192	108	15	square	dots	14.00	t/div
+rainy-window	Rainy Window	landscapes	96	36	24	text	original	15.00	ambient
+ramadan-lanterns	Ramadan Lanterns	occasions	90	36	20	text	original	8.00	trig
+ramen-noodle-lift	Ramen Noodle Lift	food	84	36	24	text	original	12.00	runtime-probe
+rangoli-powder-bloom	Rangoli Powder Bloom	india	96	38	20	text	original	16.00	const:P
+ransom-note-letters	Ransom Note Cutouts	lettering	96	28	24	text	original	15.00	ambient
+reaction-diffusion	Reaction Diffusion	algorithms	80	30	24	text	original	26.00	t/div
+readme-badges	README Badge Row	screens	92	14	24	text	original	10.00	meta.loop
+rebase-todo	Interactive Rebase Todo	screens	80	26	24	text	original	14.50	runtime-probe
+record-player	Record Player	things	84	36	24	text	original	60.00	runtime-probe
+red-rock-outback-dusk	Red Rock Outback Dusk	landscapes	192	108	15	square	dots	15.00	ambient
+redeemer-statue-clouds	Redeemer Statue Clouds	cities	192	108	15	square	dots	8.00	trig
+redwood-forest-light	Redwood Forest Light	landscapes	192	108	15	square	dots	30.00	runtime-probe
+reel-to-reel-drives	Mainframe Tape Drives	retro	118	34	24	text	original	20.00	runtime-probe
+relay-chat-channel	Relay Chat Channel	screens	96	28	20	text	original	19.50	runtime-probe
+release-published	Release Published	screens	80	28	30	text	original	14.00	meta.loop
+repo-star-button	Star Button Click	screens	84	22	30	text	original	8.00	meta.loop
+retro-synth-sunset	Retro Synth Sunset	landscapes	100	36	24	text	original	8.00	trig
+rhino-grassland-mist	Rhino Grassland Mist	india	192	108	15	square	dots	8.98	trig
+ribosome-translation	Ribosome Translation	science	100	30	20	text	original	33.80	runtime-probe
+rice-terraces	Rice Terraces	landscapes	96	36	20	text	original	15.00	ambient
+ring-shadow-closeup	Saturn Ring Shadow	cosmos	104	38	24	text	original	16.00	t/div
+ringed-planet	Ringed Gas Giant	cosmos	100	38	24	text	original	25.13	trig
+ripple-pond	Ripple Pond	motion-lab	96	34	24	text	original	15.00	ambient
+rishikesh-suspension-bridge	Rishikesh Suspension Bridge	india	192	108	15	square	dots	18.00	runtime-probe
+river-bridge-taxis	River Bridge Taxis	india	192	108	15	square	dots	27.43	cross
+river-lantern-festival	River Lantern Festival	landscapes	192	108	15	square	dots	8.00	trig
+riverfront-tower-night	Riverfront Tower Night	cities	192	108	15	square	dots	7.56	cross
+robot-sign-crew	Drone Sign Crew	lettering	92	30	30	text	original	24.00	runtime-probe
+robot-wave-blink	Waving Tin Robot	mascots	64	30	24	text	original	12.00	runtime-probe
+rock-blaster	Rock Blaster	arcade	84	32	30	text	original	75.00	runtime-probe
+rock-cycle-loop	Rock Cycle Loop	science	96	32	20	text	original	20.00	runtime-probe
+rocket-launch	Rocket Launch	cosmos	96	40	24	text	original	13.00	runtime-probe
+rooftop-kite-sunset	Rooftop Kite Sunset	india	192	108	15	square	dots	8.00	trig
+rope-bridge	Rope Bridge Crossing	motion-lab	96	34	30	text	original	14.00	const:P
+rope-divider	Twisted Rope	frames	96	5	20	text	original	10.00	dynamic
+rotary-phone	Rotary Phone	things	76	38	30	text	original	15.92	runtime-probe
+rotating-cube	Rotating Cube	solids	56	28	30	text	original	15.00	ambient
+rotating-dodecahedron	Dodecahedron	solids	64	32	30	text	original	15.00	ambient
+rotating-star	Rotating Star	solids	56	30	30	text	original	8.98	trig
+rotozoomer	Rotozoomer	demoscene	84	30	30	text	original	20.94	trig
+rover-dunes	Rover on Red Dunes	cosmos	100	34	20	text	original	10.47	trig
+rule-30	Rule 30	algorithms	96	36	24	text	original	15.00	ambient
+salt-flat-mirror	Salt Flat Mirror	landscapes	192	108	15	square	dots	15.00	ambient
+sand-crab-scuttle	Sand Crab Scuttle	animals	88	28	24	text	original	10.00	runtime-probe
+sankey-flow	Budget Sankey Flow	live-data	96	30	24	text	original	12.57	trig
+santorini-blue-domes	Santorini Blue Domes	cities	192	108	15	square	dots	12.00	cross
+satellite-orbit	Satellite Orbit	cosmos	96	38	24	text	original	14.00	t/div
+savanna-sunset	Savanna Sunset	landscapes	104	36	15	text	original	20.94	trig
+scarf-penguin	Penguin in a Scarf	mascots	56	30	24	text	original	12.00	runtime-probe
+scatter-plot	Scatter Plot	live-data	72	24	24	text	original	11.00	const:P
+scroll-banner-frame	Ribbon Banner	frames	96	9	20	text	original	15.00	ambient
+sea-cliff-puffins	Sea Cliff Puffins	landscapes	192	108	15	square	dots	12.00	t/div
+sea-link-night	Sea Link Night	india	192	108	15	square	dots	15.00	ambient
+sea-torii-sunset	Sea Torii Sunset	landscapes	192	108	15	square	dots	8.00	trig
+search-autocomplete	Search Autocomplete	screens	70	22	24	text	original	14.00	runtime-probe
+seasons-axial-tilt	Seasons From Axial Tilt	science	104	32	20	text	original	24.00	t/div
+seed-germination	Seed Germination	science	92	32	20	text	original	26.00	runtime-probe
+sequence-diagram	Sequence Diagram	explainers	84	26	24	text	original	12.40	runtime-probe
+settings-toggles	Settings Toggles	screens	66	17	30	text	original	15.00	runtime-probe
+sewing-machine	Vintage Sewing Machine	things	84	30	30	text	original	15.00	ambient
+sheet-music-playhead	Sheet Music Playhead	music	100	30	30	text	original	15.00	ambient
+shikara-dal-lake	Shikara Dal Lake	india	192	108	15	square	dots	8.00	trig
+shore-temple-waves	Shore Temple Waves	india	192	108	15	square	dots	12.00	runtime-probe
+sierpinski	Sierpinski Triangle	algorithms	80	36	24	text	original	13.50	runtime-probe
+simple-circuit-current	Simple Circuit Current	science	96	30	24	text	original	9.00	runtime-probe
+singing-mouth-choir	Singing Mouth Choir	music	100	30	30	text	original	8.57	cross
+sitar-string-pluck	Sitar String Pluck	india	100	30	30	text	original	7.20	const:P
+sizzling-skewer-grill	Sizzling Skewer Grill	food	90	34	24	text	original	15.00	ambient
+skeleton-loader	Skeleton Loader	screens	64	26	24	text	original	9.00	runtime-probe
+sleeping-cat	Sleeping Cat	animals	80	30	20	text	original	7.20	t/div
+sleepy-moon	Drowsy Crescent Moon	mascots	60	28	20	text	original	8.00	t/div
+slot-canyon-light	Slot Canyon Light	landscapes	192	108	15	square	dots	40.00	runtime-probe
+slot-reel-letters	Letter Slot Reels	lettering	90	30	30	text	original	15.00	ambient
+smart-home-panel	Smart Home Panel	screens	92	26	24	text	original	14.00	runtime-probe
+smoke-rings	Rising Smoke Rings	demoscene	84	36	24	text	original	15.00	ambient
+snake-autoplay	Snake	arcade	56	20	15	text	original	75.00	runtime-probe
+snake-slither	Slithering Snake	animals	96	32	24	text	original	15.00	ambient
+snow-fox-trot	Fox Trotting in Snow	animals	96	34	24	text	original	8.00	trig
+snow-globe	Snow Globe	occasions	72	38	20	text	original	8.57	cross
+snowfall	Snowfall Valley	weather	96	34	20	text	original	8.00	trig
+snowy-cabin	Snowy Cabin	landscapes	96	36	20	text	original	8.00	trig
+solar-flare	Solar Flare Eruption	cosmos	100	36	24	text	original	9.00	runtime-probe
+sort-race	Bubble vs Quick Sort	explainers	100	26	30	text	original	33.65	runtime-probe
+soup-ladle-bowls	Soup Ladle Service	food	84	36	24	text	original	13.60	runtime-probe
+sparkline-row	Sparkline Panel	live-data	70	17	12	text	original	30.00	trig
+sparks	Grinder Sparks	demoscene	96	36	30	text	original	15.00	ambient
+spectrum-music-player	Spectrum Music Player	screens	78	24	24	text	original	45.00	runtime-probe
+speed-gauge	Speed Gauge	live-data	66	23	30	text	original	8.00	const:P
+sphere-cube-morph	Sphere to Cube Morph	solids	64	32	30	text	original	12.00	runtime-probe
+spider-web	Spider Web	animals	84	36	20	text	original	22.00	const:CYCLE
+spinner-set	Spinner Set	screens	58	16	20	text	original	15.00	ambient
+spinning-coin	Spinning Gold Coin	solids	56	30	30	text	original	8.00	trig
+spinning-torus	Spinning Torus	solids	48	24	30	text	original	15.00	ambient
+spiral-galaxy	Spiral Galaxy	cosmos	104	40	24	text	original	8.00	trig
+spirograph	Spirograph	algorithms	80	36	30	text	original	15.00	ambient
+split-flap-board	Split Flap Board	lettering	66	19	24	text	original	12.00	t/div
+split-pane-session	Split Pane Multiplexer	screens	104	32	20	text	original	12.00	t/div
+spreadsheet-recalc	Spreadsheet Recalc	screens	92	24	24	text	original	14.30	runtime-probe
+spring-coil	Spring Coil	solids	50	34	30	text	original	8.00	trig
+spring-mass	Spring Mass	motion-lab	84	34	30	text	original	8.00	trig
+sprouting-plant-smile	Sprouting Pot Plant	mascots	56	30	24	text	original	10.00	runtime-probe
+sql-query-runner	SQL Query Runner	screens	90	26	24	text	original	20.00	runtime-probe
+ssh-login	Secure Shell Login	screens	82	30	24	text	original	12.00	runtime-probe
+stacked-area-stream	Stacked Area Stream	live-data	84	26	20	text	original	15.00	ambient
+star-history-climb	Star History Climb	live-data	96	30	24	text	original	12.00	meta.loop
+star-milestone	Star Milestone	occasions	100	34	30	text	original	10.00	meta.loop
+star-rating-review	Star Rating Review	screens	72	22	24	text	original	14.00	runtime-probe
+starburst	Starburst	demoscene	88	32	30	text	original	15.00	ambient
+starfield-warp	Starfield Warp	cosmos	96	36	30	text	original	15.00	ambient
+starry-ridge	Starry Ridge	landscapes	192	108	15	square	dots	15.00	ambient
+stars-divider	Twinkle Star Band	frames	96	5	20	text	original	15.00	ambient
+state-machine	State Machine	explainers	80	25	24	text	original	17.10	runtime-probe
+states-of-matter	States Of Matter Particles	science	100	30	24	text	original	8.00	trig
+stencil-spray-reveal	Stencil Spray Paint	lettering	96	28	30	text	original	15.00	ambient
+stilt-village-sunset	Stilt Village Sunset	landscapes	192	108	15	square	dots	24.00	runtime-probe
+stock-ticker	Stock Ticker	live-data	100	9	30	text	original	15.00	ambient
+stomping-dino	Stomping Little Dino	mascots	64	28	24	text	original	8.00	runtime-probe
+stone-pillar-forest	Stone Pillar Forest	landscapes	192	108	15	square	dots	40.00	runtime-probe
+stonehenge-solstice	Stonehenge Solstice Dawn	cities	192	108	15	square	dots	8.00	trig
+studio-mixing-desk	Studio Mixing Desk	music	108	36	30	text	original	12.00	runtime-probe
+subduction-volcano	Subduction Zone Volcano	science	100	34	20	text	original	10.00	t/div
+subtitle-captions	Subtitle Captions	lettering	84	28	24	text	original	26.40	runtime-probe
+sugarloaf-cable-car	Sugarloaf Cable Car	cities	192	108	15	square	dots	38.40	cross
+summer-cooler-afternoon	Hot Afternoon Cooler	india	100	36	24	text	original	8.00	trig
+summit-cloud-sea	Summit Above Clouds	landscapes	192	108	15	square	dots	48.00	const:P
+sun-temple-wheel	Sun Temple Chariot Wheel	india	192	108	15	square	dots	40.00	t/div
+sunrise-horizon	Sunrise Horizon	weather	96	34	20	text	original	26.00	const:CYCLE
+supertree-grove-night	Supertree Grove Night	cities	192	108	15	square	dots	38.40	cross
+sushi-conveyor	Sushi Conveyor Belt	food	100	30	24	text	original	8.00	trig
+swimming-whale	Swimming Whale	animals	100	34	24	text	original	12.00	runtime-probe
+switchback-dusk-drive	Switchback Dusk Drive	landscapes	192	108	15	square	dots	30.00	runtime-probe
+syntax-highlight-pass	Syntax Highlight Pass	lettering	80	19	30	text	original	34.97	runtime-probe
+synthwave-grid	Synthwave Grid	demoscene	96	34	30	text	original	8.00	trig
+tab-bar	Tab Bar	screens	80	20	30	text	original	12.00	dynamic
+tabla-hands-rhythm	Tabla Teental Hands	india	90	34	24	text	original	15.00	ambient
+table-mountain-harbour	Table Mountain Harbour	cities	192	108	15	square	dots	15.00	ambient
+taj-mahal-sunset	Taj Mahal Sunset	landscapes	96	40	20	text	original	12.57	trig
+tap-tempo-counter	Tap Tempo Counter	music	74	26	30	text	original	15.00	ambient
+tcp-handshake	TCP Handshake Ladder	explainers	100	39	24	text	original	17.00	runtime-probe
+tea-pour-height	Tea Poured From Height	food	60	40	24	text	original	11.00	runtime-probe
+teleprompter-script	Teleprompter Script	lettering	70	24	20	text	original	15.00	ambient
+teletype-paper-roll	Teletype Paper Roll	retro	80	34	24	text	original	15.00	ambient
+temple-gopuram-madurai	Temple Gopuram Madurai	india	192	108	15	square	dots	8.00	trig
+temple-sunset	Temple Sunset	landscapes	192	108	15	square	dots	15.00	ambient
+terminal-session	Terminal Session	screens	80	24	24	text	original	13.38	runtime-probe
+terraced-lakes-falls	Terraced Lakes Falls	landscapes	192	108	15	square	dots	40.00	t/div
+terrain-flyover	Terrain Mesh Flyover	solids	100	36	24	text	original	15.00	ambient
+tesseract	Tesseract	solids	60	30	30	text	original	15.00	ambient
+test-runner-dots	Test Suite Dots	screens	84	28	24	text	original	14.00	runtime-probe
+tethered-astronaut	Tethered Spacewalk	cosmos	100	36	20	text	original	29.92	trig
+text-adventure-parser	Lighthouse Text Adventure	retro	80	26	20	text	original	27.10	runtime-probe
+text-scramble	Text Scramble	lettering	72	14	24	text	original	15.00	ambient
+thames-clock-tower	Thames Clock Tower	cities	192	108	15	square	dots	20.00	runtime-probe
+thundering-falls-rainbow	Thundering Falls Rainbow	landscapes	192	108	15	square	dots	15.00	ambient
+timeline	Timeline	explainers	96	17	24	text	original	12.00	const:LOOP
+toast-stack	Toast Stack	screens	80	24	24	text	original	12.00	runtime-probe
+toaster-pop	Toaster Pops Toast	mascots	60	30	30	text	original	12.00	runtime-probe
+token-bucket	Token Bucket Limiter	explainers	96	28	24	text	original	24.00	runtime-probe
+tokyo-crossing	Tokyo Crossing	landscapes	100	38	24	text	original	15.00	ambient
+torii-gate-tunnel	Torii Gate Tunnel	cities	192	108	15	square	dots	26.00	runtime-probe
+tornado	Tornado	weather	96	36	24	text	original	25.13	trig
+torus-knot	Torus Knot	solids	64	32	30	text	original	20.94	trig
+tower-bridge-lift	Tower Bridge Lift	cities	192	108	15	square	dots	24.00	runtime-probe
+tower-defence-wave	Tower Defence Wave	arcade	96	30	20	text	original	72.00	runtime-probe
+trace-spans	Trace Span Waterfall	explainers	104	21	24	text	original	18.00	runtime-probe
+traffic-light	Traffic Light	things	92	34	24	text	original	12.00	const:P
+train-at-dusk	Train at Dusk	landscapes	104	36	20	text	original	12.57	trig
+transverse-longitudinal	Transverse And Longitudinal	science	100	32	24	text	original	8.00	dynamic
+treemap-shuffle	Disk Usage Treemap	live-data	84	28	20	text	original	9.60	runtime-probe
+trefoil-tube	Candy Trefoil Tube	solids	72	34	30	text	original	19.04	trig
+tropical-island	Tropical Island	landscapes	96	36	20	text	original	8.00	trig
+truchet-tiles	Truchet Tiles	algorithms	96	36	24	text	original	27.32	trig
+tulip-fields-windmill	Tulip Fields Windmill	landscapes	192	108	15	square	dots	20.00	runtime-probe
+tunnel	Texture Tunnel	demoscene	88	30	30	text	original	12.57	trig
+turquoise-lake-canoe	Turquoise Lake Canoe	landscapes	192	108	15	square	dots	8.00	trig
+tv-static	TV Static	demoscene	80	28	24	text	original	15.00	ambient
+twin-pane-commander	Twin Pane Commander	screens	100	30	20	text	original	15.00	runtime-probe
+twin-spires-night	Twin Spires Night	cities	192	108	15	square	dots	8.00	trig
+typebar-strike	Typebar Close-Up	things	86	32	30	text	original	15.00	ambient
+typewriter	Typewriter	lettering	76	22	20	text	original	23.39	runtime-probe
+underwater-reef	Underwater Reef	landscapes	100	36	20	text	original	20.94	trig
+unfolding-poem	Unfolding Poem	lettering	64	26	24	text	original	40.93	runtime-probe
+upload-dropzone	Upload Dropzone	screens	72	24	24	text	original	15.00	runtime-probe
+uptime-monitor	Status Page	live-data	84	25	10	text	original	20.00	cross
+valentine-hearts	Valentine Hearts	occasions	80	32	20	text	original	8.00	trig
+vaporwave-sun	Vaporwave Sun	demoscene	96	32	24	text	original	15.00	ambient
+varanasi-morning-boats	Varanasi Morning Boats	india	192	108	15	square	dots	20.94	trig
+vector-space-duel	Vector Space Duel	retro	96	32	30	text	original	16.00	runtime-probe
+venice-gondola-canal	Venice Gondola Canal	cities	192	108	15	square	dots	30.00	runtime-probe
+venn-diagram	Venn Diagram	explainers	84	28	20	text	original	13.00	dynamic
+vertical-haiku	Vertical Haiku Scroll	lettering	50	38	20	text	original	45.87	runtime-probe
+viaduct-steam-train	Viaduct Steam Train	landscapes	192	108	15	square	dots	15.00	ambient
+victoria-harbour-junk	Victoria Harbour Junk	cities	192	108	15	square	dots	10.47	trig
+vinyl-crate-digging	Vinyl Crate Digging	music	96	32	30	text	original	8.50	runtime-probe
+volcano-eruption	Volcano Eruption	landscapes	96	36	24	text	original	8.00	cross
+voronoi-cells	Voronoi Cells	algorithms	92	36	24	text	original	15.00	ambient
+voxel-heart	Voxel Heart	solids	64	32	30	text	original	8.00	runtime-probe
+waffle-iron-open	Waffle Iron Opening	food	76	38	24	text	original	11.00	runtime-probe
+wagging-pup	Happy Wagging Pup	mascots	60	30	24	text	original	7.00	runtime-probe
+walking-dog	Walking Dog	animals	96	32	24	text	original	8.00	trig
+walled-city-adriatic	Walled City Adriatic	cities	192	108	15	square	dots	15.00	ambient
+washing-machine	Washing Machine	things	58	38	30	text	original	15.00	runtime-probe
+water-caustics	Pool Caustics	demoscene	88	30	24	text	original	15.00	ambient
+water-cycle-diagram	Water Cycle Diagram	science	100	34	20	text	original	25.13	trig
+waterfall-canyon	Waterfall Canyon	landscapes	96	38	24	text	original	15.00	ambient
+waterfall	Waterfall	weather	90	38	24	text	original	15.00	ambient
+wave-divider	Wave Divider	frames	96	7	24	text	original	15.00	ambient
+wave-function-collapse	Wave Function Collapse	algorithms	96	32	24	text	original	15.00	const:P
+wave-interference	Wave Interference	motion-lab	96	34	24	text	original	25.13	trig
+wave-text	Wave Text	lettering	76	20	30	text	original	15.00	ambient
+weather-city-widget	Weather City Widget	screens	66	22	24	text	original	22.00	runtime-probe
+white-mosque-reflections	White Mosque Reflections	cities	192	108	15	square	dots	16.00	runtime-probe
+white-salt-desert-moon	White Salt Desert Moon	india	192	108	15	square	dots	8.00	trig
+white-travertine-pools	White Travertine Pools	landscapes	192	108	15	square	dots	50.00	t/div
+wind-grass	Wind Through Grass	weather	96	32	24	text	original	8.00	trig
+windmill	Windmill on a Hill	things	92	36	24	text	original	15.00	ambient
+window-tiling-manager	Window Tiling Manager	screens	96	30	24	text	original	14.40	runtime-probe
+wireframe-city	Wireframe City Flyby	solids	100	34	30	text	original	20.94	trig
+wireframe-globe	Wireframe Globe	solids	60	30	30	text	original	15.00	ambient
+wireframe-maze-crawl	Line Drawn Maze Crawl	retro	98	30	24	text	original	62.00	runtime-probe
+word-exchange	Word Exchange	lettering	96	26	20	text	original	7.00	t/div
+word-ladder-morph	Word Ladder Morph	lettering	84	20	30	text	original	30.60	runtime-probe
+world-map-pings	World Map Pings	live-data	100	32	20	text	original	20.00	runtime-probe
+yawning-coffee-cup	Yawning Coffee Mug	mascots	56	28	24	text	original	8.00	runtime-probe
+zigzag-rule	Zigzag Rule	frames	90	5	20	text	original	8.00	trig

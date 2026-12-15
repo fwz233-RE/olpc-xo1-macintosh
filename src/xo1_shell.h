@@ -8,6 +8,7 @@
 typedef struct {
     void (*pause_mac)(int pause);
     void (*launch_emu)(const char *rom_path);
+    void (*launch_screensaver)(void);
     void (*exit_to_console)(void);
     void (*restart_mac)(void);
     void (*restore_games_disk)(void);
@@ -26,6 +27,7 @@ typedef struct {
 void shell_init(Display *dpy, int scr_num, Window root_win, const ShellHostAPI *api);
 int  shell_is_open(void);
 void shell_open(void);
+void shell_open_keep_thumb(void);
 void shell_open_games(void);
 void shell_open_games_keep_thumb(void);
 void shell_open_shots(void);

@@ -1,9 +1,10 @@
-CC      ?= gcc
-CFLAGS  ?= -O2 -march=geode -mno-sse -mno-sse2 -Wall
-EMUFLAGS ?= -O3 -fomit-frame-pointer -march=geode -mno-sse -mno-sse2 -Wall
-PREFIX  ?= /opt/mac
+CC          ?= gcc
+CFLAGS      ?= -O2 -march=geode -mno-sse -mno-sse2 -Wall
+EMUFLAGS    ?= -O3 -fomit-frame-pointer -march=geode -mno-sse -mno-sse2 -Wall
+PREFIX      ?= /opt/mac
+QUICKJS_DIR ?= /tmp/quickjs
 
-.PHONY: all clean install
+.PHONY: all clean install ascii
 
 all: xo1d xo1-emu
 
@@ -13,10 +14,18 @@ xo1d: src/xo1d.c src/xo1_shell.c src/xo1_shell.h src/xo1_font.h
 xo1-emu: src/xo1-emu.c
 	$(CC) $(EMUFLAGS) src/xo1-emu.c -o $@ -lX11 -lXext -lasound -ldl
 
+# Build native ASCII Magic screensaver against QuickJS (compile quickjs.c with -O1 on Geode LX)
+ascii: xo1-ascii
+
+xo1-ascii: src/xo1-ascii.c $(QUICKJS_DIR)/libquickjs.a
+	$(CC) $(CFLAGS) -I$(QUICKJS_DIR) -I/usr/include/freetype2 src/xo1-ascii.c $(QUICKJS_DIR)/libquickjs.a -o $@ -lX11 -lfreetype -lm -ldl -lpthread
+
 install: all
-	install -d $(PREFIX)/cores $(PREFIX)/roms/saves $(PREFIX)/roms/bios $(PREFIX)/screenshots $(PREFIX)/photos $(PREFIX)/disks
+	install -d $(PREFIX)/cores $(PREFIX)/roms/saves $(PREFIX)/roms/bios $(PREFIX)/screenshots $(PREFIX)/photos $(PREFIX)/disks $(PREFIX)/ascii-art
 	install -m 755 xo1d $(PREFIX)/xo1d
 	install -m 755 xo1-emu $(PREFIX)/xo1-emu
+	if [ -f xo1-ascii ]; then install -m 755 xo1-ascii $(PREFIX)/xo1-ascii; fi
+	if [ -f data/ascii-manifest.tsv ]; then install -m 644 data/ascii-manifest.tsv $(PREFIX)/ascii-art/manifest.tsv; fi
 	install -m 755 tools/shots-share.py $(PREFIX)/shots-share.py
 	install -m 755 tools/wifi-ctl.py $(PREFIX)/wifi-ctl.py
 	install -m 755 tools/index-mac.py $(PREFIX)/index-mac.py
@@ -30,4 +39,4 @@ install: all
 	systemctl daemon-reload
 
 clean:
-	rm -f xo1d xo1-emu
+	rm -f xo1d xo1-emu xo1-ascii

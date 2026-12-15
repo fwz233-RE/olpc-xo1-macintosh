@@ -1,0 +1,23 @@
+# Build artifacts
+build/
+*.o
+xo1d
+xo1-emu
+minivmac
+minivmac-portrait
+
+# Proprietary / user-supplied ROMs & disk images (never commit)
+*.ROM
+*.rom
+*.dsk
+*.img
+*.gb
+*.gbc
+*.gba
+*.p8
+*.p8.png
+*.sav
+*.state
+*.raw
+*.raw.gz
+*.wav

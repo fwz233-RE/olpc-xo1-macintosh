@@ -1,0 +1,159 @@
+# OLPC XO-1 × 1984 Macintosh Plus + Retro Handheld Workstation
+
+> **Turn a 2007 OLPC XO-1 (433 MHz AMD Geode LX, 256 MB RAM, 1200×900 dual-mode sunlight-readable E-Paper LCD) into a bare-metal-feel 1984 Macintosh Plus — with a modern dark Linux Host Shell and a 60 FPS zero-copy GB / GBC / GBA / PICO-8 handheld console.**
+>
+> 把一台 2007 年的 **OLPC XO-1**（433MHz 老处理器、256MB 内存、1200×900 反射式阳光电子纸双模屏）彻底改造成一台**原生手感 1984 Macintosh Plus** + **现代解离风中文宿主机** + **60 帧全速 GB / GBC / GBA / PICO-8 掌机**。
+
+<p align="center">
+  <img src="docs/images/xo1-mac-laptop.jpg" width="49%" alt="OLPC XO-1 running 1984 Macintosh in Laptop Mode" />
+  <img src="docs/images/xo1-mac-tablet.jpg" width="49%" alt="OLPC XO-1 running 1984 Macintosh in Folded Tablet Mode" />
+</p>
+
+---
+
+## Highlights · 核心特性
+
+### 1. Authentic 1984 Macintosh Plus (Direct `/dev/fb0` Zero-Border 1200×900)
+- **Exact Pixel-Doubled 600×450 @ 2x (`1200×900`)** Landscape & **450×600 @ 2x** Portrait (`patches/patch_minivmac_v2.py`) — zero black borders, razor-sharp 1-bit pixels.
+- **Direct `/dev/fb0` mmap + 8 KB L1-Cached Lookup Table Blitter**: bypasses slow X11 `XPutImage` completely (`Xorg` drops to `0%` CPU during Mac use), compiled with `-O3 -fomit-frame-pointer -march=geode -mno-sse -mno-sse2` and `AutoSlow` disabled.
+- **Classic 1984 1-bit English OSD**: Brightness, Volume, E-Paper, Speed, and Screenshot popups blend natively into the 1984 desktop with double borders, hard drop shadows, and crisp pixel icons.
+- **Hardware-Native Creative Extras**:
+  - **Atkinson 1984 Camera (`F1`)**: live OV7670 V4L2 viewfinder with Bill Atkinson dithering -> auto-packs genuine MacPaint `.PNTG` HFS floppy and hot-mounts onto the Mac desktop.
+  - **1984 Spotlight Search (`Search` key)**: instant 1-bit launcher indexing all Mac apps, games, photos, and host commands.
+  - **FatBits Cursor Loupe (`7-dot slider`)**: live 2x / 3x / 4x cursor-following pixel magnifier with FatBits grid.
+  - **ALSA XRUN Auto-Recovery + RAM Disk Pre-Warm**: zero `Broken pipe` audio hangs across suspend/resume, and all Mac disks pre-warmed into RAM page cache at boot.
+
+<p align="center">
+  <img src="docs/images/mac-1984-osd.png" width="49%" alt="1984 Macintosh Direct fb0 Desktop with 1-bit Brightness OSD" />
+  <img src="docs/images/mac-classics-moose.png" width="49%" alt="1984 Macintosh Classics Disk and Talking Moose" />
+</p>
+
+### 2. Modern Chinese Linux Host Shell ("解离感" 宿主机壳)
+- Press the **Frame key** (or **short-press the Power Button** in tablet mode) to suspend 1984 Mac safely and drop into a contemporary dark obsidian 16-bit Linux Host Shell (`src/xo1_shell.c`) with FreeType anti-aliased Inter + WQY MicroHei typography.
+- **Giant 840×630 Live Mac Preview** (bilinear 5→7 moiré-free upscale) alongside Handheld Games, PNG Screenshot Manager (with LAN phone download), Wi-Fi scanner/connector, One-Click Disk Restore, and TTY1 Console exit.
+- **100% Bezel-Gamepad Navigable**: fold the XO-1 into a slate tablet (no keyboard needed) and control every screen, slider, confirmation dialog, and game with the left D-pad + right `✓ × ○ □` + Power Button + Rotate Button.
+
+<p align="center">
+  <img src="docs/images/host-shell-overview.png" width="49%" alt="Modern Chinese Linux Host Shell Overview" />
+  <img src="docs/images/host-shell-games.png" width="49%" alt="Handheld Games Launcher with Bezel Controls" />
+</p>
+
+### 3. Ultra-Light Native Handheld Runner (`xo1-emu`) — GB / GBC / GBA / PICO-8
+Built from scratch in pure C (`src/xo1-emu.c`) specifically for the 433 MHz Geode LX (no SSE, no GPU acceleration):
+- **Direct `/dev/fb0` Write-Only L1 Row Scaler** (zero VRAM reads, dirty-row skipping) with exact integer scaling:
+  - **GB / GBC (`160×144`) → 6x (`960×864`)** via `gambatte_libretro.so` — **129 FPS** benchmarked (locked 60 FPS in-game).
+  - **GBA (`240×160`) → 5x (`1200×800`)** via `gpsp_libretro.so` (x86_32 dynarec) / `mgba_libretro.so` — **165 FPS** benchmarked.
+  - **PICO-8 (`128×128`) → 7x (`896×896`)** via `fake08_libretro.so` — **103 FPS** benchmarked.
+- **Zero-Crackle 48 kHz Native ALSA Audio Engine**: fixed-point 16.16 resampler directly into CS5535 `dmixer` (256-frame batches, lazy priming, proactive video-blit protection) — **0 ALSA xruns** verified across all 3 platforms.
+- **Phone LAN Web Uploader** (`tools/shots-share.py` on port `8080`): upload `.gb / .gbc / .gba / .p8 / .p8.png / .zip` ROMs and browse/download PNG screenshots straight from your phone browser.
+
+<p align="center">
+  <img src="docs/images/handheld-gbc-6x.png" width="32%" alt="GBC 6x Integer Scaled" />
+  <img src="docs/images/handheld-gba-5x.png" width="32%" alt="GBA 5x Full Width" />
+  <img src="docs/images/handheld-pico8-7x.png" width="32%" alt="PICO-8 7x Square Screen" />
+</p>
+
+---
+
+## Architecture · 系统架构
+
+```mermaid
+flowchart LR
+    HW["XO-1 Hardware\n(evdev Bezel / Power / Rotate / DCON / OV7670)"] --> XO1D["xo1d\nHardware Supervisor & 1984 Overlays"]
+    XO1D <-->|"UNIX DGRAM\n/run/xo1-mac.sock"| MVM["Patched Mini vMac\n(Direct /dev/fb0 + 8KB LUT)"]
+    XO1D --> SHELL["xo1_shell\n(Modern 16-bit Chinese Host UI)"]
+    SHELL -->|"LAN :8080"| WEB["shots-share.py\n(Phone ROM & Shot Portal)"]
+    SHELL -->|"Wi-Fi"| WIFI["wifi-ctl.py\n(wpa_cli + dhclient)"]
+    XO1D -->|"SIGSTOP Mac\nLaunch Game"| EMU["xo1-emu\n(Direct /dev/fb0 + 48kHz ALSA)"]
+    EMU --> CORES["Libretro Cores\nGambatte / gpSP / mGBA / fake-08"]
+```
+
+---
+
+## Controls · 按键映射（笔记本 & 折叠平板双形态）
+
+### Folded Tablet / Handheld Mode (No Keyboard Needed · 平板纯按键全控)
+| Physical Button | In 1984 Mac | In Host Shell | In GB / GBA / PICO-8 |
+| :--- | :--- | :--- | :--- |
+| **Left D-Pad** | Mouse cursor | Move highlight / adjust brightness & volume | Game D-Pad |
+| **Right `✓` (`BTN_EAST`)** | Drag Lock | Confirm / Launch / Toggle E-Paper or Mute | A (PICO-8: O) |
+| **Bottom `×` (`BTN_SOUTH`)** | Mouse click | Back / Return to 1984 Mac | B (PICO-8: X) |
+| **Top `○` (`BTN_NORTH`)** | Page Up (`○+□` opens Host Shell) | Quick jump to Games / Phone Upload | Start / Menu (GBA L/R mode: R) |
+| **Left `□` (`BTN_WEST`)** | Page Down | Switch panel zone / Refresh | Select (GBA L/R mode: L) |
+| **Bottom-Left Rotate Key** | **Global 1-Tap Toggle: E-Paper Reflective (`bright=0, mono=1`) ↔ Backlight (`mono=0`)** | Same (live redraw) | Same (live toggle!) |
+| **Bottom-Right Power Button** | **Short press**: Open Host Shell · **Hold 4s**: Hardware EC Power Off | **Short press**: Step Back → 1984 Mac | **Short press**: Save SRAM & exit to Games list (`0.2s`) |
+
+### Laptop Top-Row Keys · 笔记本顶部功能键
+- **Search (Magnifying Glass)**: 1984 Macintosh Spotlight Search
+- **Circle 1 (`F1`)**: Atkinson 1984 Camera (`Space/Enter` to snap → mounts MacPaint floppy)
+- **Circle 2 (`F2`)**: Sunlight E-Paper Reading Mode (auto-freezes DCON after 3s idle in Mac; never freezes during gameplay)
+- **Circle 3 (`F3`)**: Mac Speed `8x Smooth` ↔ `1x Classic (8MHz)` (in games: Fast-Forward)
+- **Circle 4 (`F4`)**: Instant lossless PNG Screenshot (`/opt/mac/screenshots/`)
+- **7-Dot Slider (`F5–F8`)**: FatBits Cursor Magnifier (`Off / 2x / 3x / 4x+Grid`)
+- **Brightness / Volume Keys**: Classic 1-bit Mac OSD in Mac; live dock bars in Host Shell
+- **Double-Square (`F12`)**: Quit current Mac app (`Cmd+Q`)
+- **Hollow Frame (`Menu`)**: Toggle Modern Linux Host Shell
+
+---
+
+## Build & Install (Debian 12 i386 on OLPC XO-1)
+
+### 1. Dependencies
+```bash
+sudo apt-get update
+sudo apt-get install -y gcc g++ make libx11-dev libxext-dev libfreetype-dev \
+    libpng-dev libasound2-dev hfsutils python3 fonts-wqy-microhei fonts-dejavu-core
+```
+
+### 2. Build & Install `xo1d`, `xo1-emu`, Scripts & Services
+```bash
+make
+sudo make install
+```
+
+### 3. Build Patched Mini vMac (Landscape + Portrait Direct `/dev/fb0`)
+Download Mini vMac `36.04` source tarball (`minivmac-36.04.src.tgz`), then run:
+```bash
+build_mvm() {
+  MODE="$1"; HRES="$2"; VRES="$3"; OUT="$4"
+  rm -rf /tmp/mvm_build && mkdir -p /tmp/mvm_build
+  tar -xzf minivmac-36.04.src.tgz -C /tmp/mvm_build --strip-components=1
+  cd /tmp/mvm_build
+  gcc -O0 setup/tool.c -o setup_t
+  ./setup_t -t lx86 -m Plus -hres "$HRES" -vres "$VRES" -sound 1 -snd-api alsa \
+    -fullscreen 1 -var-fullscreen 1 -magnify 1 -mf 2 -ci 0 -speed 3 -as 0 \
+    -sony-dc42 1 -sony-sum 1 -sony-tag 1 -drives 12 > setup.sh
+  sh setup.sh
+  python3 /path/to/patches/patch_minivmac_v2.py "$MODE"
+  sed -i 's/-Os/-O3 -fomit-frame-pointer -march=geode -mno-sse -mno-sse2/g; s/-O2 /-O3 -fomit-frame-pointer -march=geode -mno-sse -mno-sse2 /g' Makefile
+  make -j1
+  sudo install -m 755 minivmac "$OUT"
+}
+
+build_mvm landscape 608 450 /opt/mac/minivmac
+build_mvm portrait  480 600 /opt/mac/minivmac-portrait
+```
+
+### 4. Libretro Cores (Optional Handheld Support)
+Place your i386 libretro cores in `/opt/mac/cores/`:
+- `gambatte_libretro.so` (GB / GBC — Debian `libretro-gambatte`)
+- `gpsp_libretro.so` (GBA with `HAVE_DYNAREC=1 CPU_ARCH=x86_32`) and/or `mgba_libretro.so`
+- `fake08_libretro.so` (PICO-8 — built from `jtothebell/fake-08`)
+
+### 5. Supply Your Own Macintosh ROM & Disks
+> **Legal Note**: No copyrighted Apple ROMs, Mac OS system disks, or commercial game ROMs are included in this repository.
+
+Place your own files in `/opt/mac/`:
+- `/opt/mac/vMac.ROM` (128 KB Macintosh Plus ROM)
+- `/opt/mac/disk1.dsk` … `disk5.dsk` (System 6.0.8 boot disk & HFS app/game volumes)
+- `/opt/mac/roms/` (optional `.gb`, `.gbc`, `.gba`, `.p8`, `.p8.png` homebrew/games)
+
+Enable and start on boot:
+```bash
+sudo systemctl enable --now macintosh.service
+```
+
+---
+
+## License
+Code in this repository is released under the [MIT License](LICENSE). Third-party projects referenced during build (Mini vMac, Gambatte, gpSP, mGBA, fake-08) retain their respective open-source licenses.

@@ -1,0 +1,45 @@
+#ifndef XO1_SHELL_H
+#define XO1_SHELL_H
+
+#include <X11/Xlib.h>
+#include <stdint.h>
+
+/* Callbacks provided by xo1d.c into the Modern Linux Host Shell */
+typedef struct {
+    void (*pause_mac)(int pause);
+    void (*launch_emu)(const char *rom_path);
+    void (*exit_to_console)(void);
+    void (*restart_mac)(void);
+    void (*restore_games_disk)(void);
+    void (*step_bright)(int delta);
+    void (*toggle_epaper)(void);
+    void (*step_volume)(int delta);
+    void (*toggle_mute)(void);
+    int  (*get_bright)(void);
+    int  (*get_epaper)(void);
+    int  (*get_volume)(void);
+    int  (*get_muted)(void);
+    void (*safe_reboot)(void);
+    void (*safe_poweroff)(void);
+} ShellHostAPI;
+
+void shell_init(Display *dpy, int scr_num, Window root_win, const ShellHostAPI *api);
+int  shell_is_open(void);
+void shell_open(void);
+void shell_open_games(void);
+void shell_open_games_keep_thumb(void);
+void shell_open_shots(void);
+void shell_close(void);
+void shell_close_keep_paused(void);
+void shell_toggle(void);
+void shell_redraw(void);
+void shell_tick(uint64_t now_ms);
+int  shell_handle_xevent(const XEvent *ev);
+int  shell_handle_key(int code, int val);
+
+/* Classic 1984 Macintosh 1-bit style OSD Toast renderers (RGB565) */
+void shell_render_toast(uint16_t *fb_out, int w, int h, const char *utf8_msg);
+void shell_render_toast_meter(uint16_t *fb_out, int w, int h, int kind,
+                              const char *title, int level, int max_level, const char *val_str);
+
+#endif /* XO1_SHELL_H */

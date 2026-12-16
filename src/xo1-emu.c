@@ -886,13 +886,13 @@ static bool cb_environment(unsigned cmd, void *data) {
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
             retro_variable *v = (retro_variable *)data;
             if (!v || !v->key) return false;
-            /* Gambatte options (GB/GBC) */
+            /* Gambatte options (GB/GBC — valid v0.5.0 internal palette names!) */
             if (strcmp(v->key, "gambatte_gb_colorization") == 0) {
                 v->value = (g_dmg_palette == 2) ? "auto" : "internal";
                 return true;
             }
             if (strcmp(v->key, "gambatte_gb_internal_palette") == 0) {
-                v->value = (g_dmg_palette == 1) ? "GB - DMG" : "GB - Pocket";
+                v->value = (g_dmg_palette == 1) ? "Special 1" : "GBC - Grayscale";
                 return true;
             }
             if (strcmp(v->key, "gambatte_gbc_color_correction") == 0) {
@@ -913,7 +913,7 @@ static bool cb_environment(unsigned cmd, void *data) {
                 return true;
             }
             if (strcmp(v->key, "mgba_frameskip_interval") == 0) {
-                v->value = "1";
+                v->value = "2";
                 return true;
             }
             if (strcmp(v->key, "mgba_idle_optimization") == 0) {
@@ -1004,6 +1004,19 @@ static int has_ext_ci(const char *s, const char *ext) {
     return strcasecmp(s + ls - le, ext) == 0;
 }
 
+static int gba_needs_mgba(const char *rom) {
+    /* Some GBA titles (e.g. Metroid: Zero Mission BMXE/BMXJ/BMXP) hang in gpSP DRC;
+     * check the standard 4-byte GBA header Game ID at offset 0xAC and route to mGBA. */
+    FILE *f = fopen(rom, "rb");
+    if (!f) return 0;
+    char id[5] = {0};
+    if (fseek(f, 0xAC, SEEK_SET) == 0 && fread(id, 1, 4, f) == 4) {
+        if (memcmp(id, "BMX", 3) == 0) { fclose(f); return 1; }
+    }
+    fclose(f);
+    return 0;
+}
+
 static void pick_default_core(const char *rom, char *out, size_t sz) {
     if (has_ext_ci(rom, ".p8.png") || has_ext_ci(rom, ".p8")) {
         is_p8 = 1;
@@ -1012,7 +1025,9 @@ static void pick_default_core(const char *rom, char *out, size_t sz) {
     } else if (has_ext_ci(rom, ".gba")) {
         is_gba = 1;
         is_p8 = 0;
-        if (access("/opt/mac/cores/gpsp_libretro.so", R_OK) == 0)
+        if (gba_needs_mgba(rom) && access("/opt/mac/cores/mgba_libretro.so", R_OK) == 0)
+            snprintf(out, sz, "/opt/mac/cores/mgba_libretro.so");
+        else if (access("/opt/mac/cores/gpsp_libretro.so", R_OK) == 0)
             snprintf(out, sz, "/opt/mac/cores/gpsp_libretro.so");
         else
             snprintf(out, sz, "/opt/mac/cores/mgba_libretro.so");

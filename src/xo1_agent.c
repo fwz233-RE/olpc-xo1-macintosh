@@ -669,13 +669,16 @@ static void play_tts_wav(const char *wav_path) {
 }
 
 static void init_xo1_mic(void) {
-    if (mic_inited) return;
+    /* OLPC XO-1 AD1888 driver resets 'MIC Bias Enable' to off when arecord closes!
+     * Always re-arm Mic1 + MIC Bias + Boost before every single recording. */
+    (void)mic_inited;
     mic_inited = 1;
     int r = system("amixer -q sset 'DC Mode Enable' off 2>/dev/null; "
+                   "amixer -q sset 'Mic Select' Mic1 2>/dev/null; "
                    "amixer -q sset 'MIC Bias Enable' on 2>/dev/null; "
                    "amixer -q sset 'Mic Boost (+20dB)' on 2>/dev/null; "
                    "amixer -q sset 'Mic' cap 2>/dev/null; "
-                   "amixer -q sset 'Capture' 85% cap 2>/dev/null");
+                   "amixer -q sset 'Capture' 90% cap 2>/dev/null");
     (void)r;
 }
 

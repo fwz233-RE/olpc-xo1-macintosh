@@ -9,6 +9,10 @@ typedef struct {
     void (*pause_mac)(int pause);
     void (*launch_emu)(const char *rom_path);
     void (*launch_screensaver)(void);
+    void (*open_music)(void);
+    void (*get_music_summary)(char *buf, size_t sz);
+    void (*open_bili)(void);
+    void (*get_bili_summary)(char *buf, size_t sz);
     void (*exit_to_console)(void);
     void (*restart_mac)(void);
     void (*restore_games_disk)(void);
@@ -43,5 +47,12 @@ int  shell_handle_key(int code, int val);
 void shell_render_toast(uint16_t *fb_out, int w, int h, const char *utf8_msg);
 void shell_render_toast_meter(uint16_t *fb_out, int w, int h, int kind,
                               const char *title, int level, int max_level, const char *val_str);
+
+/* Shared crisp 1-bit UTF-8 FreeType text helpers (reuses loaded Inter/DejaVu + WQY MicroHei) */
+/* slot: 0=REG_13, 1=REG_15, 2=BOLD_13, 3=BOLD_15, 4=BOLD_18, 5=BOLD_22, 6=MONO_13, 7=MONO_15 */
+int  shell_text_width_slot(int slot, const char *utf8);
+int  shell_next_utf8_adv(int slot, const char **sp);
+void shell_draw_text_1bit_slot(uint16_t *fb_out, int fb_w, int fb_h, int slot,
+                               int x, int baseline_y, int max_w, const char *utf8, uint16_t col);
 
 #endif /* XO1_SHELL_H */

@@ -678,6 +678,33 @@ void shell_render_toast_meter(uint16_t *fb_out, int w, int h, int kind,
     cur_fb_h = save_h;
 }
 
+int shell_text_width_slot(int slot, const char *utf8) {
+    init_fonts();
+    return sh_text_w(slot, utf8);
+}
+
+int shell_next_utf8_adv(int slot, const char **sp) {
+    init_fonts();
+    if (!sp || !*sp || !**sp) return 0;
+    uint32_t cp = next_utf8(sp);
+    if (!ft_faces[slot] && !ft_cjk_faces[slot]) return 9;
+    return get_glyph_cp(slot, cp)->adv;
+}
+
+void shell_draw_text_1bit_slot(uint16_t *fb_out, int fb_w, int fb_h, int slot,
+                               int x, int baseline_y, int max_w, const char *utf8, uint16_t col) {
+    init_fonts();
+    uint16_t *save_fb = cur_fb;
+    int save_w = cur_fb_w, save_h = cur_fb_h;
+    cur_fb = fb_out;
+    cur_fb_w = fb_w;
+    cur_fb_h = fb_h;
+    sh_text_1bit(slot, x, baseline_y, max_w, utf8, col);
+    cur_fb = save_fb;
+    cur_fb_w = save_w;
+    cur_fb_h = save_h;
+}
+
 /* --- Crisp Vector Icons --- */
 static void icon_wifi(int cx, int cy, int level, uint16_t col) {
     uint16_t dim = rgb565(56, 70, 96);
@@ -744,6 +771,24 @@ static void icon_ascii(int cx, int cy, uint16_t col) {
     sh_fill_rect(cx - 4, cy - 4, 8, 8, col);
     sh_circle(cx + 8, cy - 7, 2, col);
     sh_circle(cx - 8, cy + 7, 2, col);
+}
+
+static void icon_music(int cx, int cy, uint16_t col) {
+    /* Crisp beamed eighth note for NetEase Cloud 1984 */
+    sh_fill_rect(cx - 5, cy - 8, 12, 3, col);
+    sh_fill_rect(cx - 5, cy - 6, 2, 12, col);
+    sh_fill_rect(cx + 5, cy - 6, 2, 10, col);
+    sh_circle(cx - 7, cy + 6, 3, col);
+    sh_circle(cx + 3, cy + 4, 3, col);
+}
+
+static void icon_bili(int cx, int cy, uint16_t col) {
+    /* Crisp Bilibili Little TV icon */
+    sh_fill_rect(cx - 5, cy - 9, 2, 3, col);
+    sh_fill_rect(cx + 3, cy - 9, 2, 3, col);
+    sh_rrect(cx - 10, cy - 6, 20, 14, 3, COL_INSET, 1, col, 2);
+    sh_fill_rect(cx - 5, cy - 1, 3, 2, col);
+    sh_fill_rect(cx + 2, cy - 1, 3, 2, col);
 }
 
 /* --- System Telemetry & Wi-Fi State --- */
@@ -1433,6 +1478,8 @@ static const Rect R_RIGHT_CARDS[3] = {
     { 896, 638, 138,  58 }, /* 7: 重启 Mac */
     {1042, 638, 138,  58 }, /* 8: 安全关机 */
 };
+static const Rect R_MUSIC_CARD    = { 896, 704, 138,  48 }; /* 9/M: 1984 网易云 */
+static const Rect R_BILI_CARD     = {1042, 704, 138,  48 }; /* 0/B: Bili 1984 */
 /* Huge Hero Macintosh Stage (860x684 -> 840x630 live Mac screen, ~2x larger area!) */
 static const Rect R_MAC_STAGE   = {  20,  68, 860, 684 };
 /* Bottom Modern Hardware Dock (y=766, h=92) */
@@ -1534,6 +1581,8 @@ static void draw_action_card(Rect r, const char *num, const char *title, const c
         sh_rrect(r.x + 10, r.y + (r.h - 32) / 2, 32, 32, 8, badge_bg, 0, 0, 0);
         int icx = r.x + 26, icy = r.y + r.h / 2;
         if (icon_id == 6) icon_restart(icx, icy, accent);
+        else if (icon_id == 8) icon_music(icx, icy, accent);
+        else if (icon_id == 9) icon_bili(icx, icy, accent);
         else icon_power(icx, icy, accent);
         sh_rrect(r.x + r.w - 24, r.y + 8, 18, 18, 4, COL_INSET, 1, COL_BORDER, 1);
         sh_text_center(F_MONO_13, r.x + r.w - 24, 18, r.y + 22, num, COL_TEXT_MUTED);
@@ -1553,6 +1602,7 @@ static void draw_action_card(Rect r, const char *num, const char *title, const c
         case 5: icon_ascii(icx, icy, accent); break;
         case 6: icon_restart(icx, icy, accent); break;
         case 7: icon_power(icx, icy, accent); break;
+        case 8: icon_music(icx, icy, accent); break;
     }
 
     /* Keycap shortcut badge top-right */
@@ -1622,11 +1672,9 @@ static void draw_right_rail(void) {
     draw_action_card(R_RIGHT_CARDS[1], "7", "重启 Mac", "",                       COL_SKY_DIM,    COL_SKY,    cur_view == VIEW_OVERVIEW && ov_focus == 7, 6);
     draw_action_card(R_RIGHT_CARDS[2], "8", "安全关机", "",                       COL_ROSE_DIM,   COL_ROSE,   cur_view == VIEW_OVERVIEW && ov_focus == 8, 7);
 
-    /* Compact Host Environment Strip (y=704..752) */
-    sh_rrect(896, 704, 284, 48, 10, COL_CARD, 1, COL_BORDER, 1);
-    sh_text(F_REG_13, 910, 725, "Debian 12 · Geode LX", COL_TEXT_SEC);
-    sh_text(F_REG_13, 910, 744, "终端回 Mac：", COL_TEXT_MUTED);
-    sh_text(F_MONO_13, 992, 744, "mac", COL_EMERALD);
+    /* Symmetrical 1984 NetEase Cloud & Bili 1984 Standalone Cards (y=704..752) */
+    draw_action_card(R_MUSIC_CARD, "9", "网易云",   "", COL_ROSE_DIM, COL_ROSE, 0, 8);
+    draw_action_card(R_BILI_CARD,  "0", "B站1984",  "", COL_SKY_DIM,  COL_SKY,  0, 9);
 }
 
 static void draw_hardware_dock(void) {
@@ -2218,6 +2266,18 @@ static void trigger_action(int id) {
                          "会先安全停掉 Mac 虚拟机并同步所有磁盘数据，再断电关机。",
                          "按「确认执行」或回车键立即关机。");
             break;
+        case 9: /* 1984 网易云 */
+            if (host_api.open_music) {
+                shell_close_keep_paused();
+                host_api.open_music();
+            }
+            break;
+        case 10: /* Bili 1984 */
+            if (host_api.open_bili) {
+                shell_close_keep_paused();
+                host_api.open_bili();
+            }
+            break;
     }
 }
 
@@ -2369,6 +2429,8 @@ int shell_handle_xevent(const XEvent *ev) {
         for (int i = 0; i < 3; i++) {
             if (pt_in(x, y, R_RIGHT_CARDS[i])) { trigger_action(i + 6); return 1; }
         }
+        if (pt_in(x, y, R_MUSIC_CARD)) { trigger_action(9); return 1; }
+        if (pt_in(x, y, R_BILI_CARD))  { trigger_action(10); return 1; }
 
         /* Always-visible bottom Hardware Dock clicks */
         if (pt_in(x, y, R_HW_BRIGHT_M)) { if (host_api.step_bright) host_api.step_bright(-2); shell_draw(); return 1; }
@@ -2534,6 +2596,14 @@ int shell_handle_key(int code, int val) {
     if (code >= KEY_1 && code <= KEY_8) {
         ov_focus = code - KEY_1 + 1;
         trigger_action(ov_focus);
+        return 1;
+    }
+    if (code == KEY_9 || code == KEY_M) {
+        trigger_action(9);
+        return 1;
+    }
+    if (code == KEY_0 || code == KEY_B) {
+        trigger_action(10);
         return 1;
     }
     if (code == BTN_NORTH) {

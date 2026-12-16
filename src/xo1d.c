@@ -39,6 +39,9 @@
 
 #include "xo1_font.h"
 #include "xo1_shell.h"
+#include "xo1_agent.h"
+#include "xo1_music.h"
+#include "xo1_bili.h"
 
 /* Mac MKC keycodes (from Mini vMac MYOSGLUE.h) */
 #define MKC_A         0x00
@@ -47,7 +50,10 @@
 #define MKC_Q         0x0C
 #define MKC_W         0x0D
 #define MKC_Period    0x2F
+#define MKC_Return    0x24
+#define MKC_Space     0x31
 #define MKC_Command   0x37
+#define MKC_Shift     0x38
 #define MKC_Control   0x3B
 #define MKC_PageUp    0x74
 #define MKC_PageDown  0x79
@@ -146,6 +152,7 @@ static uint64_t last_pwr_ms = 0;
 static int dpad_u = 0, dpad_d = 0, dpad_l = 0, dpad_r = 0;
 static int dpad_hold_ticks = 0;
 static int bezel_north_held = 0, bezel_west_held = 0;
+static int alt_held = 0;
 
 /* Toast OSD (Modern 16-bit Chinese HUD Pill) */
 #define TOAST_W 520
@@ -165,30 +172,6 @@ typedef struct {
 } PhotoThumb;
 static PhotoThumb thumbs[MAX_THUMBS];
 static int num_thumbs = 0;
-
-/* Spotlight 1984 Search */
-#define SPOT_W 640
-#define SPOT_H 428
-#define MAX_SPOT_ITEMS 160
-#define MAX_SPOT_HITS  8
-typedef struct {
-    char kind[10];   /* CMD, PHOTO, APP, GAME, DIR, DOC */
-    char title[48];
-    char sub[64];
-    char action[128]; /* cmd:<id> | photo:<path> | disk:<1..4> */
-} SpotItem;
-static SpotItem spot_items[MAX_SPOT_ITEMS];
-static int num_spot_items = 0;
-static int spot_hits[MAX_SPOT_ITEMS];
-static int num_spot_hits = 0;
-static int spot_open = 0;
-static int spot_sel = 0;
-static char spot_query[32] = "";
-static int spot_qlen = 0;
-static int spot_shift = 0;
-static Window spot_win = 0;
-static uint8_t spot_bits[(SPOT_W / 8) * SPOT_H];
-static XImage *spot_img = NULL;
 
 /* Camera viewfinder */
 static int cam_open = 0;
@@ -262,7 +245,7 @@ static void mac_set_stopped(int stop) {
 static void epaper_wake(void) {
     last_input_ms = now_ms();
     if (dcon_frozen) {
-        if (!shell_is_open() && !cam_open && !spot_open && emu_pid <= 0 && ss_pid <= 0) {
+        if (!shell_is_open() && !cam_open && !agent_is_open() && !music_is_open() && !bili_is_open() && emu_pid <= 0 && ss_pid <= 0) {
             mac_set_stopped(0);
         }
         sysfs_write_str(DCON_FREEZE_PATH, "0\n");
@@ -914,7 +897,7 @@ static void host_pause_mac(int pause) {
         mac_send("P 1");
         usleep(15000);
         mac_set_stopped(1);
-    } else if (!cam_open && !spot_open && !shell_is_open() && emu_pid <= 0 && ss_pid <= 0) {
+    } else if (!cam_open && !agent_is_open() && !shell_is_open() && emu_pid <= 0 && ss_pid <= 0) {
         mac_set_stopped(0);
         mac_send("P 0");
     }
@@ -1019,268 +1002,124 @@ static void host_safe_poweroff(void) {
     run_bg("systemctl poweroff");
 }
 
-/* --- 1984 Classic Mac Spotlight Search --- */
-static int ci_contains(const char *hay, const char *needle) {
-    if (!needle[0]) return 1;
-    size_t nl = strlen(needle);
-    for (const char *p = hay; *p; p++) {
-        size_t i = 0;
-        while (i < nl && p[i]) {
-            char a = p[i], b = needle[i];
-            if (a >= 'A' && a <= 'Z') a += 32;
-            if (b >= 'A' && b <= 'Z') b += 32;
-            if (a != b) break;
-            i++;
+/* --- 1984 Macintosh Assistant Callbacks (Strictly Inside-Macintosh Only) --- */
+static void mac_type_ascii(const char *s) {
+    if (!s) return;
+    /* Classic Macintosh ADB/MKC keycodes for ASCII typing into MacWrite/HyperCard */
+    static const struct { char ch; int mkc; int sh; } map[] = {
+        {'a',0x00,0},{'s',0x01,0},{'d',0x02,0},{'f',0x03,0},{'h',0x04,0},{'g',0x05,0},
+        {'z',0x06,0},{'x',0x07,0},{'c',0x08,0},{'v',0x09,0},{'b',0x0B,0},{'q',0x0C,0},
+        {'w',0x0D,0},{'e',0x0E,0},{'r',0x0F,0},{'y',0x10,0},{'t',0x11,0},{'1',0x12,0},
+        {'2',0x13,0},{'3',0x14,0},{'4',0x15,0},{'6',0x16,0},{'5',0x17,0},{'=',0x18,0},
+        {'9',0x19,0},{'7',0x1A,0},{'-',0x1B,0},{'8',0x1C,0},{'0',0x1D,0},{']',0x1E,0},
+        {'o',0x1F,0},{'u',0x20,0},{'[',0x21,0},{'i',0x22,0},{'p',0x23,0},{'l',0x25,0},
+        {'j',0x26,0},{'\'',0x27,0},{'k',0x28,0},{';',0x29,0},{'\\',0x2A,0},{',',0x2B,0},
+        {'/',0x2C,0},{'n',0x2D,0},{'m',0x2E,0},{'.',0x2F,0},{' ',0x31,0},{'\n',0x24,0},
+        {'!',0x12,1},{'@',0x13,1},{'#',0x14,1},{'$',0x15,1},{'%',0x17,1},{'^',0x16,1},
+        {'&',0x1A,1},{'*',0x1C,1},{'(',0x19,1},{')',0x1D,1},{'_',0x1B,1},{'+',0x18,1},
+        {':',0x29,1},{'"',0x27,1},{'?',0x2C,1},{'<',0x2B,1},{'>',0x2F,1},
+    };
+    for (int n = 0; s[n] && n < 240; n++) {
+        char ch = s[n];
+        int sh = 0, mkc = -1;
+        if (ch >= 'A' && ch <= 'Z') { ch += 32; sh = 1; }
+        for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
+            if (map[i].ch == ch) { mkc = map[i].mkc; sh |= map[i].sh; break; }
         }
-        if (i == nl) return 1;
-    }
-    return 0;
-}
-
-static void spot_add(const char *kind, const char *title, const char *sub, const char *action) {
-    if (num_spot_items >= MAX_SPOT_ITEMS) return;
-    SpotItem *it = &spot_items[num_spot_items++];
-    snprintf(it->kind, sizeof(it->kind), "%s", kind);
-    snprintf(it->title, sizeof(it->title), "%s", title);
-    snprintf(it->sub, sizeof(it->sub), "%s", sub);
-    snprintf(it->action, sizeof(it->action), "%s", action);
-}
-
-static void spot_reload_index(void) {
-    num_spot_items = 0;
-    /* Built-in XO-1 & Mac actions */
-    spot_add("CMD", "ASCII Art Screensaver",  "734 animated ASCII pieces",      "cmd:ss");
-    spot_add("CMD", "GB / GBA Handheld",      "Play Game Boy & GBA with bezel pad", "cmd:games");
-    spot_add("CMD", "Atkinson 1984 Camera",   "Take 1-bit photo -> MacPaint",   "cmd:cam");
-    spot_add("CMD", "E-Paper Reading Mode",   "Reflective + auto-freeze DCON",  "cmd:epaper");
-    spot_add("CMD", "Toggle Mac Speed",       "Switch 1x (8MHz) <-> Turbo Max", "cmd:speed");
-    spot_add("CMD", "Save PNG Screenshot",    "Save screen to /opt/mac/screenshots", "cmd:shot");
-    spot_add("CMD", "Linux Host Shell",       "Wi-Fi, Shots, Console, Power",   "cmd:frame");
-    spot_add("CMD", "Screenshot Manager",     "Preview & send PNG shots",       "cmd:shots");
-    spot_add("CMD", "Touchpad Recalibrate",   "Reset & recalibrate touchpad",   "cmd:mouse");
-    spot_add("CMD", "Quit Current App",       "Send Cmd+Q to exit game/app",    "cmd:quit");
-    spot_add("CMD", "Close Window",           "Send Cmd+W to close window",     "cmd:close");
-    spot_add("CMD", "FatBits Magnifier 4x",   "Cursor loupe with pixel grid",   "cmd:z4");
-    spot_add("CMD", "FatBits Magnifier Off",  "Turn off cursor magnifier",      "cmd:z0");
-    spot_add("CMD", "Rotate Screen",          "Cycle 0 / 90 / 180 / 270 deg",   "cmd:rot");
-
-    /* Recent Atkinson photos */
-    load_recent_thumbs();
-    for (int i = 0; i < num_thumbs; i++) {
-        char act[128];
-        snprintf(act, sizeof(act), "photo:%.115s", thumbs[i].pntg_path);
-        spot_add("PHOTO", thumbs[i].label, "Mount photo disk in MacPaint", act);
-    }
-
-    /* Mac apps, games, folders, docs from /opt/mac/spotlight.idx */
-    FILE *f = fopen("/opt/mac/spotlight.idx", "r");
-    if (f) {
-        char line[256];
-        while (fgets(line, sizeof(line), f) && num_spot_items < MAX_SPOT_ITEMS) {
-            size_t n = strlen(line);
-            while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = '\0';
-            char *p1 = strchr(line, '\t'); if (!p1) continue; *p1++ = '\0';
-            char *p2 = strchr(p1, '\t');   if (!p2) continue; *p2++ = '\0';
-            char *p3 = strchr(p2, '\t');   if (!p3) continue; *p3++ = '\0';
-            char act[32];
-            snprintf(act, sizeof(act), "disk:%s", p3);
-            spot_add(line, p1, p2, act);
-        }
-        fclose(f);
+        if (mkc < 0) continue;
+        mac_send_combo(sh ? MKC_Shift : -1, mkc);
+        usleep(12000);
     }
 }
 
-static void spot_filter(void) {
-    num_spot_hits = 0;
-    for (int i = 0; i < num_spot_items; i++) {
-        if (ci_contains(spot_items[i].title, spot_query) ||
-            ci_contains(spot_items[i].sub, spot_query) ||
-            ci_contains(spot_items[i].kind, spot_query)) {
-            spot_hits[num_spot_hits++] = i;
-        }
+static void agent_api_open_disk(int dno) {
+    /* Double-click Disk 1..5 icon on the right side of the 1984 Mac desktop */
+    int dy_tbl[6] = { 50, 50, 118, 186, 254, 322 };
+    if (dno >= 1 && dno <= 5) {
+        int dx = (cur_orient == 0 || cur_orient == 2) ? 562 : 412;
+        usleep(60000);
+        mac_double_click(dx, dy_tbl[dno]);
     }
-    if (spot_sel >= num_spot_hits) spot_sel = (num_spot_hits > 0) ? num_spot_hits - 1 : 0;
-    if (spot_sel < 0) spot_sel = 0;
 }
 
-static void spot_draw(void) {
-    if (!spot_open || !dpy) return;
-    MonoBuf b = { spot_bits, SPOT_W, SPOT_H, SPOT_W / 8 };
-    mb_mac_window(&b, 0, 0, SPOT_W - 4, SPOT_H - 4, "Macintosh Spotlight");
-
-    /* Search input box */
-    mb_fill(&b, 14, 46, SPOT_W - 32, 36, 0);
-    mb_rect(&b, 14, 46, SPOT_W - 32, 36, 2, 1);
-    mb_str(&b, 24, 56, ">", 2, 1, 1);
-    char qline[40];
-    snprintf(qline, sizeof(qline), "%s_", spot_query);
-    mb_str(&b, 48, 56, qline, 2, 1, 1);
-    if (spot_qlen == 0) {
-        mb_str(&b, 80, 60, "Type: paint, frenzy, cam, pen, quit...", 1, 1, 0);
-    }
-
-    /* Results list (up to 8 visible rows, scrolled around spot_sel) */
-    int start = 0;
-    if (spot_sel >= MAX_SPOT_HITS) start = spot_sel - MAX_SPOT_HITS + 1;
-    mb_fill(&b, 14, 90, SPOT_W - 32, 1, 1);
-
-    if (num_spot_hits == 0) {
-        mb_str(&b, 180, 210, "No matching items", 2, 1, 0);
-    } else {
-        for (int row = 0; row < MAX_SPOT_HITS && (start + row) < num_spot_hits; row++) {
-            int idx = spot_hits[start + row];
-            SpotItem *it = &spot_items[idx];
-            int ry = 96 + row * 38;
-            int sel = ((start + row) == spot_sel);
-            if (sel) {
-                mb_fill(&b, 14, ry, SPOT_W - 32, 34, 1);
-            }
-            int fg = sel ? 0 : 1;
-            /* Tag pill [APP] / [CMD] / [GAME] */
-            char tag[12];
-            snprintf(tag, sizeof(tag), "[%.5s]", it->kind);
-            mb_str(&b, 20, ry + 11, tag, 1, fg, 1);
-            char ttl[26];
-            snprintf(ttl, sizeof(ttl), "%.24s", it->title);
-            mb_str(&b, 84, ry + 8, ttl, 2, fg, sel);
-            /* Location / subtitle on right */
-            char sub[28];
-            snprintf(sub, sizeof(sub), "%.26s", it->sub);
-            int sw = (int)strlen(sub) * 8;
-            if (84 + (int)strlen(ttl) * 16 + 12 < SPOT_W - 24 - sw) {
-                mb_str(&b, SPOT_W - 24 - sw, ry + 13, sub, 1, fg, 0);
-            }
-        }
-    }
-
-    /* Footer hint */
-    mb_fill(&b, 14, SPOT_H - 26, SPOT_W - 32, 1, 1);
-    char foot[76];
-    snprintf(foot, sizeof(foot), "[Up/Dn] Select  [Enter] Open  [Esc] Close   (%d hits)", num_spot_hits);
-    mb_str(&b, 20, SPOT_H - 20, foot, 1, 1, 1);
-
-    if (spot_img) XPutImage(dpy, spot_win, mono_gc, spot_img, 0, 0, 0, 0, SPOT_W, SPOT_H);
-    XFlush(dpy);
+static void agent_api_mount_disk(const char *dsk_path) {
+    if (!dsk_path || !dsk_path[0]) return;
+    mac_send("D %s", dsk_path);
 }
 
-static void spot_close(void) {
-    if (!spot_open) return;
-    if (spot_win) XUnmapWindow(dpy, spot_win);
-    XFlush(dpy);
-    spot_open = 0;
-    host_pause_mac(0);
+static void agent_api_mount_photo(const char *pntg_path) {
+    if (!pntg_path || !pntg_path[0]) return;
+    const char *base = strrchr(pntg_path, '/');
+    base = base ? (base + 1) : pntg_path;
+    char lbl[32];
+    snprintf(lbl, sizeof(lbl), "%.20s", base);
+    char *dot = strrchr(lbl, '.');
+    if (dot) *dot = '\0';
+    mount_pntg_to_mac(pntg_path, lbl);
 }
 
-static void spot_open_bar(void) {
-    if (spot_open) { spot_close(); return; }
-    epaper_wake();
+static void agent_api_mac_cmd(const char *action, const char *arg) {
+    if (!action) return;
+    if (strcmp(action, "quit_app") == 0)            mac_send_combo(MKC_Command, MKC_Q);
+    else if (strcmp(action, "close_window") == 0)   mac_send_combo(MKC_Command, MKC_W);
+    else if (strcmp(action, "save_doc") == 0)       mac_send_combo(MKC_Command, MKC_S);
+    else if (strcmp(action, "speed_toggle") == 0)   toggle_mac_speed();
+    else if (strcmp(action, "zoom_off") == 0)       set_zoom(0);
+    else if (strcmp(action, "zoom_2x") == 0)        set_zoom(2);
+    else if (strcmp(action, "zoom_3x") == 0)        set_zoom(3);
+    else if (strcmp(action, "zoom_4x") == 0)        set_zoom(4);
+    else if (strcmp(action, "rotate_screen") == 0)  cycle_orientation();
+    else if (strcmp(action, "open_camera_now") == 0) cam_open_viewfinder();
+    else if (strcmp(action, "take_screenshot") == 0) take_screenshot();
+    else if (strcmp(action, "type_text") == 0)      mac_type_ascii(arg);
+    else if (strcmp(action, "music_open") == 0)     music_open();
+    else if (strcmp(action, "music_play") == 0)     music_play_search(arg, 1);
+    else if (strcmp(action, "music_toggle") == 0)   music_cmd("toggle");
+    else if (strcmp(action, "music_next") == 0)     music_cmd("next");
+    else if (strcmp(action, "music_prev") == 0)     music_cmd("prev");
+    else if (strcmp(action, "music_stop") == 0)     music_cmd("stop");
+    else if (strcmp(action, "bili_open") == 0)      bili_open();
+    else if (strcmp(action, "bili_play") == 0)      bili_play_search(arg, 0, 1);
+    else if (strcmp(action, "bili_podcast") == 0)   bili_play_search(arg, 1, 1);
+    else if (strcmp(action, "bili_pause") == 0)     bili_cmd("pause");
+    else if (strcmp(action, "bili_audio") == 0)     bili_cmd("audio");
+    else if (strcmp(action, "bili_danmaku") == 0)   bili_cmd("danmaku");
+    else if (strcmp(action, "bili_stop") == 0)      bili_cmd("stop");
+}
+
+static void host_open_music(void) {
     if (cam_open) cam_close_viewfinder();
-    if (shell_is_open()) shell_close();
-    if (!spot_win) {
-        XSetWindowAttributes a;
-        a.override_redirect = True;
-        a.background_pixel = white_px;
-        a.border_pixel = black_px;
-        a.event_mask = ButtonPressMask | ExposureMask;
-        spot_win = XCreateWindow(dpy, root_win, (1200 - SPOT_W) / 2, 150,
-            SPOT_W, SPOT_H, 0, CopyFromParent, InputOutput, CopyFromParent,
-            CWOverrideRedirect | CWBackPixel | CWBorderPixel | CWEventMask, &a);
-        Cursor cur = XCreateFontCursor(dpy, XC_left_ptr);
-        XDefineCursor(dpy, spot_win, cur);
-        spot_img = XCreateImage(dpy, DefaultVisual(dpy, scr_num), 1, XYBitmap, 0,
-            (char *)spot_bits, SPOT_W, SPOT_H, 8, SPOT_W / 8);
-        if (spot_img) { spot_img->bitmap_bit_order = MSBFirst; spot_img->byte_order = MSBFirst; }
-    }
-    spot_reload_index();
-    spot_query[0] = '\0';
-    spot_qlen = 0;
-    spot_sel = 0;
-    spot_filter();
-    spot_open = 1;
-    host_pause_mac(1);
-    XMapRaised(dpy, spot_win);
-    spot_draw();
+    if (agent_is_open()) agent_close();
+    if (bili_is_open()) bili_close();
+    if (toast_until > 0) { hide_toast(); usleep(20000); }
+    music_open();
 }
 
-static void spot_activate(int hit_pos) {
-    if (hit_pos < 0 || hit_pos >= num_spot_hits) { spot_close(); return; }
-    SpotItem it = spot_items[spot_hits[hit_pos]];
-    spot_close();
-    if (strncmp(it.action, "cmd:", 4) == 0) {
-        const char *c = it.action + 4;
-        if (strcmp(c, "cam") == 0) cam_open_viewfinder();
-        else if (strcmp(c, "ss") == 0) host_launch_screensaver();
-        else if (strcmp(c, "games") == 0) shell_open_games();
-        else if (strcmp(c, "speed") == 0) toggle_mac_speed();
-        else if (strcmp(c, "shot") == 0) take_screenshot();
-        else if (strcmp(c, "shots") == 0) shell_open_shots();
-        else if (strcmp(c, "mouse") == 0) {
-            sysfs_write_str("/sys/devices/platform/i8042/serio1/recalibrate", "1\n");
-            show_toast("Touchpad Recalibrated", 1500);
-        }
-        else if (strcmp(c, "quit") == 0) { usleep(50000); mac_send_combo(MKC_Command, MKC_Q); show_toast("Quit App (Cmd+Q)", 1200); }
-        else if (strcmp(c, "close") == 0) { usleep(50000); mac_send_combo(MKC_Command, MKC_W); }
-        else if (strcmp(c, "z4") == 0) set_zoom(4);
-        else if (strcmp(c, "z0") == 0) set_zoom(0);
-        else if (strcmp(c, "epaper") == 0) toggle_epaper_mode();
-        else if (strcmp(c, "rot") == 0) cycle_orientation();
-        else if (strcmp(c, "frame") == 0) shell_toggle();
-    } else if (strncmp(it.action, "photo:", 6) == 0) {
-        mount_pntg_to_mac(it.action + 6, it.title);
-    } else if (strncmp(it.action, "disk:", 5) == 0) {
-        int dno = atoi(it.action + 5);
-        /* Double-click the matching disk icon on the right side of the Mac desktop */
-        int dy_tbl[5] = { 50, 50, 118, 186, 254 };
-        if (dno >= 1 && dno <= 4) {
-            int dx = (cur_orient == 0 || cur_orient == 2) ? 562 : 412;
-            usleep(60000);
-            mac_double_click(dx, dy_tbl[dno]);
-        }
-        char msg[64];
-        snprintf(msg, sizeof(msg), "Open: %.22s", it.title);
-        show_toast(msg, 2000);
-    }
+static void host_open_bili(void) {
+    if (cam_open) cam_close_viewfinder();
+    if (agent_is_open()) agent_close();
+    if (music_is_open()) music_close();
+    if (toast_until > 0) { hide_toast(); usleep(20000); }
+    bili_open();
 }
 
-static char evdev_to_char(int code, int shift) {
-    static const char *row1 = "1234567890-=";
-    static const char *row2 = "qwertyuiop[]";
-    static const char *row3 = "asdfghjkl;'`";
-    static const char *row4 = "zxcvbnm,./";
-    char c = 0;
-    if (code >= KEY_1 && code <= KEY_EQUAL) c = row1[code - KEY_1];
-    else if (code >= KEY_Q && code <= KEY_RIGHTBRACE) c = row2[code - KEY_Q];
-    else if (code >= KEY_A && code <= KEY_APOSTROPHE) c = row3[code - KEY_A];
-    else if (code >= KEY_Z && code <= KEY_SLASH) c = row4[code - KEY_Z];
-    else if (code == KEY_SPACE) c = ' ';
-    if (c >= 'a' && c <= 'z' && shift) c -= 32;
-    return c;
-}
-
-/* --- Handle X11 clicks on Host Shell, Camera & Spotlight windows --- */
+/* --- Handle X11 clicks on Host Shell, Macintosh Assistant & Camera windows --- */
 static void handle_x11_events(void) {
     while (dpy && XPending(dpy)) {
         XEvent ev;
         XNextEvent(dpy, &ev);
         if (ev.type == ButtonPress) epaper_wake();
         if (shell_handle_xevent(&ev)) continue;
+        if (agent_handle_xevent(&ev)) continue;
+        if (music_handle_xevent(&ev)) continue;
+        if (bili_handle_xevent(&ev)) continue;
         if (ev.type == Expose) {
             if (cam_open && ev.xexpose.window == cam_win)
                 cam_draw_frame();
-            if (spot_open && ev.xexpose.window == spot_win)
-                spot_draw();
         } else if (ev.type == ButtonPress) {
             epaper_wake();
             int x = ev.xbutton.x, y = ev.xbutton.y;
-            if (spot_open && ev.xbutton.window == spot_win) {
-                if (x >= 12 && x <= 40 && y >= 5 && y <= 32) {
-                    spot_close();
-                } else if (y >= 96 && y < 96 + MAX_SPOT_HITS * 38) {
-                    int row = (y - 96) / 38;
-                    int start = (spot_sel >= MAX_SPOT_HITS) ? (spot_sel - MAX_SPOT_HITS + 1) : 0;
-                    spot_activate(start + row);
-                }
-            } else if (cam_open && ev.xbutton.window == cam_win) {
+            if (cam_open && ev.xbutton.window == cam_win) {
                 if (x >= 12 && x <= 40 && y >= 5 && y <= 32) cam_close_viewfinder();
                 else if (y >= 515 && x >= 530) cam_snap();
             }
@@ -1296,6 +1135,10 @@ static void handle_kbd_events(void) {
         epaper_wake();
         int code = ev.code;
         int val = ev.value; /* 1=down, 0=up, 2=repeat */
+
+        if (code == KEY_LEFTALT || code == KEY_RIGHTALT) {
+            alt_held = (val != 0);
+        }
 
         /* Hardware Brightness & Volume keys always work (even during GB/GBA gameplay) */
         if (code == KEY_BRIGHTNESSDOWN && (val == 1 || val == 2)) {
@@ -1325,7 +1168,7 @@ static void handle_kbd_events(void) {
             } else if (shell_is_open()) {
                 toggle_epaper_mode();
                 continue;
-            } else if (emu_pid <= 0 && !cam_open && !spot_open) {
+            } else if (emu_pid <= 0 && !cam_open && !agent_is_open() && !music_is_open() && !bili_is_open()) {
                 cycle_orientation();
                 continue;
             }
@@ -1340,10 +1183,7 @@ static void handle_kbd_events(void) {
         }
 
         /* When GB/GBA emulator is active, keep E-Paper (F2) & Screenshot (F4), yield all game keys! */
-        if (ss_pid > 0) {
-        /* Playing ASCII Screensaver: wake cleanly back to Host Shell */
-        kill(ss_pid, SIGTERM);
-    } else if (emu_pid > 0) {
+        if (emu_pid > 0) {
             if (val == 1) {
                 if (code == KEY_F2) toggle_epaper_mode();
                 else if (code == KEY_F4) take_screenshot();
@@ -1355,6 +1195,53 @@ static void handle_kbd_events(void) {
         if (shell_is_open()) {
             shell_handle_key(code, val);
             continue;
+        }
+
+        /* 1984 Macintosh Assistant modal keys (typing, Tab voice ASR, scroll, Esc) */
+        if (agent_is_open()) {
+            agent_handle_key(code, val);
+            continue;
+        }
+
+        /* 1984 NetEase Cloud Music modal keys (search, play/pause, QR, Esc -> background) */
+        if (music_is_open()) {
+            music_handle_key(code, val);
+            continue;
+        }
+
+        /* Bili 1984 modal keys (search, 1-bit video, danmaku, QR, Esc -> Mac / Podcast bg) */
+        if (bili_is_open()) {
+            bili_handle_key(code, val);
+            continue;
+        }
+
+        /* Standalone 1984 Desk Accessory hotkeys inside Macintosh (Alt+M NetEase, Alt+B Bili 1984) */
+        if (alt_held && val == 1 && !cam_open) {
+            if (code == KEY_M) {
+                if (toast_until > 0) { hide_toast(); usleep(20000); }
+                music_toggle();
+                continue;
+            }
+            if (code == KEY_B) {
+                if (toast_until > 0) { hide_toast(); usleep(20000); }
+                bili_toggle();
+                continue;
+            }
+            if (code == KEY_SPACE) {
+                music_cmd("toggle");
+                show_toast("NetEase 1984: Play / Pause", 1200);
+                continue;
+            }
+            if (code == KEY_RIGHT) {
+                music_cmd("next");
+                show_toast("NetEase 1984: Next Track", 1200);
+                continue;
+            }
+            if (code == KEY_LEFT) {
+                music_cmd("prev");
+                show_toast("NetEase 1984: Prev Track", 1200);
+                continue;
+            }
         }
 
         /* Bezel D-pad (orientation-aware cursor for 1984 Mac / Camera) */
@@ -1386,7 +1273,7 @@ static void handle_kbd_events(void) {
         }
         if (code == BTN_NORTH && val != 2) {
             bezel_north_held = (val != 0);
-            if (bezel_north_held && bezel_west_held && !cam_open && !spot_open) {
+            if (bezel_north_held && bezel_west_held && !cam_open && !agent_is_open()) {
                 bezel_north_held = bezel_west_held = 0;
                 if (toast_until > 0) { hide_toast(); usleep(25000); }
                 shell_open();
@@ -1397,7 +1284,7 @@ static void handle_kbd_events(void) {
         }
         if (code == BTN_WEST && val != 2) {
             bezel_west_held = (val != 0);
-            if (bezel_north_held && bezel_west_held && !cam_open && !spot_open) {
+            if (bezel_north_held && bezel_west_held && !cam_open && !agent_is_open()) {
                 bezel_north_held = bezel_west_held = 0;
                 if (toast_until > 0) { hide_toast(); usleep(25000); }
                 shell_open();
@@ -1407,41 +1294,7 @@ static void handle_kbd_events(void) {
             continue;
         }
 
-        if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT) {
-            spot_shift = (val != 0);
-        }
-
-        if (val != 1 && !(spot_open && val == 2)) continue; /* Press-only below (allow repeat in Spotlight) */
-
-        /* Spotlight modal keys */
-        if (spot_open) {
-            if (code == KEY_ESC || code == KEY_CAMERA || code == KEY_SEARCH) {
-                if (val == 1) spot_close();
-            } else if (code == KEY_UP) {
-                if (spot_sel > 0) { spot_sel--; spot_draw(); }
-            } else if (code == KEY_DOWN) {
-                if (spot_sel + 1 < num_spot_hits) { spot_sel++; spot_draw(); }
-            } else if (code == KEY_ENTER) {
-                if (val == 1) spot_activate(spot_sel);
-            } else if (code == KEY_BACKSPACE) {
-                if (spot_qlen > 0) {
-                    spot_query[--spot_qlen] = '\0';
-                    spot_sel = 0;
-                    spot_filter();
-                    spot_draw();
-                }
-            } else {
-                char ch = evdev_to_char(code, spot_shift);
-                if (ch && spot_qlen < (int)sizeof(spot_query) - 2) {
-                    spot_query[spot_qlen++] = ch;
-                    spot_query[spot_qlen] = '\0';
-                    spot_sel = 0;
-                    spot_filter();
-                    spot_draw();
-                }
-            }
-            continue;
-        }
+        if (val != 1) continue; /* Press-only below */
 
         /* Camera modal keys */
         if (cam_open) {
@@ -1465,8 +1318,13 @@ static void handle_kbd_events(void) {
                 break;
             case KEY_CAMERA:
             case KEY_SEARCH:
-                /* Magnifying glass (5): 1984 Macintosh Spotlight! */
-                spot_open_bar();
+                /* Magnifying glass (5): 1984 Macintosh AI Assistant (DeepSeek) */
+                if (cam_open) cam_close_viewfinder();
+                if (music_is_open()) music_close();
+                if (bili_is_open()) bili_close();
+                if (shell_is_open()) shell_close();
+                if (toast_until > 0) { hide_toast(); usleep(20000); }
+                agent_toggle();
                 break;
             case KEY_F1:
                 /* 1st circle (6): Atkinson 1984 Camera */
@@ -1529,8 +1387,12 @@ static void handle_power_button_action(void) {
         kill(emu_pid, SIGTERM);
     } else if (cam_open) {
         cam_close_viewfinder();
-    } else if (spot_open) {
-        spot_close();
+    } else if (agent_is_open()) {
+        agent_close();
+    } else if (music_is_open()) {
+        music_close();
+    } else if (bili_is_open()) {
+        bili_close();
     } else if (shell_is_open()) {
         /* Inside Host Shell: step back one level (subview/dialog -> overview -> 1984 Mac) */
         shell_handle_key(KEY_ESC, 1);
@@ -1605,7 +1467,19 @@ static void handle_ctl_events(void) {
         else if (strcmp(buf, "ss-stop") == 0) { if (ss_pid > 0) kill(ss_pid, SIGTERM); }
         else if (strcmp(buf, "shots") == 0) shell_open_shots();
         else if (strcmp(buf, "wifi") == 0) { if (!shell_is_open()) shell_open(); shell_handle_key(KEY_3, 1); }
-        else if (strcmp(buf, "spot") == 0) spot_open_bar();
+        else if (strcmp(buf, "agent") == 0 || strcmp(buf, "spot") == 0) { if (cam_open) cam_close_viewfinder(); if (music_is_open()) music_close(); if (shell_is_open()) shell_close(); agent_toggle(); }
+        else if (strncmp(buf, "agent-say ", 10) == 0) { if (cam_open) cam_close_viewfinder(); if (music_is_open()) music_close(); if (shell_is_open()) shell_close(); agent_send_text(buf + 10); }
+        else if (strcmp(buf, "agent-rec") == 0) { if (cam_open) cam_close_viewfinder(); if (music_is_open()) music_close(); if (shell_is_open()) shell_close(); agent_toggle_record(); }
+        else if (strcmp(buf, "music") == 0) { if (cam_open) cam_close_viewfinder(); if (agent_is_open()) agent_close(); if (shell_is_open()) shell_close_keep_paused(); music_toggle(); }
+        else if (strncmp(buf, "music-play ", 11) == 0) { if (cam_open) cam_close_viewfinder(); if (agent_is_open()) agent_close(); if (shell_is_open()) shell_close_keep_paused(); music_play_search(buf + 11, 1); }
+        else if (strcmp(buf, "music-qr") == 0) { if (cam_open) cam_close_viewfinder(); if (agent_is_open()) agent_close(); if (shell_is_open()) shell_close_keep_paused(); music_cmd("qr"); }
+        else if (strcmp(buf, "music-toggle") == 0) { music_cmd("toggle"); }
+        else if (strcmp(buf, "music-next") == 0) { music_cmd("next"); }
+        else if (strcmp(buf, "music-stop") == 0) { music_cmd("stop"); }
+        else if (strcmp(buf, "bili") == 0) { if (cam_open) cam_close_viewfinder(); if (agent_is_open()) agent_close(); if (music_is_open()) music_close(); if (shell_is_open()) shell_close_keep_paused(); bili_toggle(); }
+        else if (strncmp(buf, "bili-play ", 10) == 0) { if (cam_open) cam_close_viewfinder(); if (agent_is_open()) agent_close(); if (music_is_open()) music_close(); if (shell_is_open()) shell_close_keep_paused(); bili_play_search(buf + 10, 0, 1); }
+        else if (strcmp(buf, "bili-qr") == 0) { if (cam_open) cam_close_viewfinder(); if (agent_is_open()) agent_close(); if (music_is_open()) music_close(); if (shell_is_open()) shell_close_keep_paused(); bili_cmd("qr"); }
+        else if (strcmp(buf, "bili-stop") == 0) { bili_cmd("stop"); }
         else if (strcmp(buf, "cam") == 0) cam_open_viewfinder();
         else if (strcmp(buf, "snap") == 0) cam_snap();
         else if (strncmp(buf, "zoom ", 5) == 0) set_zoom(atoi(buf + 5));
@@ -1623,6 +1497,9 @@ static void on_sigterm(int sig) {
     epaper_wake();
     if (ss_pid > 0) kill(ss_pid, SIGTERM);
     if (emu_pid > 0) kill(emu_pid, SIGTERM);
+    agent_shutdown();
+    music_shutdown();
+    bili_shutdown();
     shell_close();
     stop_minivmac();
     _exit(0);
@@ -1676,6 +1553,10 @@ int main(void) {
         .pause_mac          = host_pause_mac,
         .launch_emu         = host_launch_emu,
         .launch_screensaver = host_launch_screensaver,
+        .open_music         = host_open_music,
+        .get_music_summary  = music_get_summary,
+        .open_bili          = host_open_bili,
+        .get_bili_summary   = bili_get_summary,
         .exit_to_console    = host_exit_to_console,
         .restart_mac        = host_restart_mac,
         .restore_games_disk = host_restore_games_disk,
@@ -1691,6 +1572,31 @@ int main(void) {
         .safe_poweroff      = host_safe_poweroff,
     };
     shell_init(dpy, scr_num, root_win, &sh_api);
+
+    /* Initialize 1984 Macintosh AI Assistant (strictly inside-Macintosh callbacks) */
+    MacAgentAPI ag_api = {
+        .pause_mac   = host_pause_mac,
+        .open_disk   = agent_api_open_disk,
+        .mount_disk  = agent_api_mount_disk,
+        .mount_photo = agent_api_mount_photo,
+        .mac_cmd     = agent_api_mac_cmd,
+        .show_toast  = show_toast,
+    };
+    agent_init(dpy, scr_num, root_win, &ag_api);
+
+    /* Initialize 1984 NetEase Cloud Music Desk Accessory (background playback + QR + Atkinson vinyl) */
+    MacMusicAPI mu_api = {
+        .pause_mac  = host_pause_mac,
+        .show_toast = show_toast,
+    };
+    music_init(dpy, scr_num, root_win, &mu_api);
+
+    /* Initialize Bili 1984 (1-bit Atkinson Bilibili Video + Danmaku + Podcast) */
+    MacBiliAPI bl_api = {
+        .pause_mac  = host_pause_mac,
+        .show_toast = show_toast,
+    };
+    bili_init(dpy, scr_num, root_win, &bl_api);
 
     /* Launch Classic Macintosh (Landscape 600x450@2x) */
     start_minivmac();
@@ -1732,11 +1638,14 @@ int main(void) {
             }
         }
 
-        /* Tick Modern Linux Host Shell (async Wi-Fi & live telemetry) */
+        /* Tick Modern Linux Host Shell, 1984 Macintosh Assistant & 1984 NetEase Cloud Music */
         shell_tick(t);
+        agent_tick(t);
+        music_tick(t);
+        bili_tick(t);
 
         /* Gamepad D-pad smooth cursor tick */
-        if (!shell_is_open() && emu_pid <= 0 && ss_pid <= 0) tick_dpad_cursor();
+        if (!shell_is_open() && !agent_is_open() && !music_is_open() && !bili_is_open() && emu_pid <= 0 && ss_pid <= 0) tick_dpad_cursor();
 
         /* Live Atkinson Camera preview (~12 FPS) */
         if (cam_open && (t - last_cam_ms >= 75)) {
@@ -1750,7 +1659,7 @@ int main(void) {
         }
 
         /* Host Shell ("Macintosh 缩小状态") 5-minute idle -> Auto-play ASCII Magic Screensaver! */
-        if (shell_is_open() && ss_pid <= 0 && emu_pid <= 0 && !cam_open && !spot_open) {
+        if (shell_is_open() && ss_pid <= 0 && emu_pid <= 0 && !cam_open && !agent_is_open()) {
             if (t - last_input_ms >= 300000ULL) {
                 shell_close_keep_paused();
                 host_launch_screensaver();
@@ -1758,7 +1667,7 @@ int main(void) {
         }
 
         /* E-Paper Reading Mode: auto-freeze DCON + pause CPU after 3s idle (never freeze during live gameplay/screensaver!) */
-        if (epaper_mode && !dcon_frozen && !cam_open && !shell_is_open() && emu_pid <= 0 && ss_pid <= 0 && toast_until == 0) {
+        if (epaper_mode && !dcon_frozen && !cam_open && !agent_is_open() && !music_is_open() && !bili_is_open() && !shell_is_open() && emu_pid <= 0 && ss_pid <= 0 && toast_until == 0) {
             if (t - last_input_ms >= 3000) {
                 sysfs_write_str(DCON_FREEZE_PATH, "1\n");
                 mac_set_stopped(1);
@@ -1782,6 +1691,10 @@ int main(void) {
                 mac_stopped = 0;
                 usleep(300000);
                 start_minivmac();
+            } else {
+                agent_on_child_exit(dead);
+                music_on_child_exit(dead);
+                bili_on_child_exit(dead);
             }
         }
     }

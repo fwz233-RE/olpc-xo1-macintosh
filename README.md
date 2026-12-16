@@ -1,8 +1,8 @@
 # OLPC XO-1 × 1984 Macintosh Plus + Retro Handheld Workstation
 
-> **Turn a 2007 OLPC XO-1 (433 MHz AMD Geode LX, 256 MB RAM, 1200×900 dual-mode sunlight-readable E-Paper LCD) into a bare-metal-feel 1984 Macintosh Plus — with a modern dark Linux Host Shell, a 60 FPS zero-copy GB / GBC / GBA / PICO-8 handheld console, and a native 734-piece ASCII Magic screensaver.**
+> **Turn a 2007 OLPC XO-1 (433 MHz AMD Geode LX, 256 MB RAM, 1200×900 dual-mode sunlight-readable E-Paper LCD) into a bare-metal-feel 1984 Macintosh Plus — complete with a 1984 DeepSeek AI Voice Assistant (with 1984 MacinTalk Keynote voice!), 1-bit NetEase Cloud Music, 1-bit Bilibili Cinema ("Bili 1984"), a modern dark Linux Host Shell, a 60 FPS GB / GBC / GBA / PICO-8 handheld console, and a 734-piece ASCII Magic screensaver.**
 >
-> 把一台 2007 年的 **OLPC XO-1**（433MHz 老处理器、256MB 内存、1200×900 反射式阳光电子纸双模屏）彻底改造成一台**原生手感 1984 Macintosh Plus** + **现代解离风中文宿主机** + **60 帧全速 GB / GBC / GBA / PICO-8 掌机** + **734 款动画原生全屏 ASCII 艺术屏保**。
+> 把一台 2007 年的 **OLPC XO-1**（433MHz 老处理器、256MB 内存、1200×900 反射式阳光电子纸双模屏）彻底改造成一台**原生手感 1984 Macintosh Plus** + **1984 纯英文 DeepSeek AI 语音助手（含当年乔布斯发布会 MacinTalk 经典声线）** + **1984 1-bit 网易云黑胶播放器** + **Bili 1984 1-bit 弹幕影院** + **现代解离风中文宿主机** + **60 帧全速 GB / GBC / GBA / PICO-8 掌机** + **734 款动画原生全屏 ASCII 艺术屏保**。
 
 <p align="center">
   <img src="docs/images/xo1-mac-laptop.jpg" width="49%" alt="OLPC XO-1 running 1984 Macintosh in Laptop Mode" />
@@ -19,7 +19,9 @@
 - **Classic 1984 1-bit English OSD**: Brightness, Volume, E-Paper, Speed, and Screenshot popups blend natively into the 1984 desktop with double borders, hard drop shadows, and crisp pixel icons.
 - **Hardware-Native Creative Extras**:
   - **Atkinson 1984 Camera (`F1`)**: live OV7670 V4L2 viewfinder with Bill Atkinson dithering -> auto-packs genuine MacPaint `.PNTG` HFS floppy and hot-mounts onto the Mac desktop.
-  - **1984 Spotlight Search (`Search` key)**: instant 1-bit launcher indexing all Mac apps, games, photos, and host commands.
+  - **1984 Macintosh AI Assistant (`Search` key)**: authentic pure-English 1-bit Desk Accessory powered by DeepSeek (`deepseek-flash` + Web Search `/v1/tools/search` + ASR + TTS + custom C 18-band **1984 MacinTalk Keynote Voice DSP** `src/mac-voice-fx.c`). Operates strictly inside 1984 Macintosh (open disks, create MacWrite notes / 1-bit MacPaint art floppies, type ASCII, control NetEase 1984 & Bili 1984 by voice!).
+  - **NetEase Cloud 1984 (`Alt+M` / Host `9`)**: 1-bit Atkinson spinning vinyl turntable + pure-Python EAPI (zero SSE2) + 1-bit QR login + synced LRC lyrics + `mpg123` background playback.
+  - **Bili 1984 (`Alt+B` / Host `0`)**: 3×2 1-bit Atkinson video thumbnail wall + huge **800×450 1984 QuickTime Cinema** (`AV_CODEC_FLAG_GRAY` chroma-skip H.264 decoder `src/bili-player.c`) + 6-lane 1-bit scrolling Danmaku + 1-bit QR login + `<5%` CPU Audio-Only background podcast mode.
   - **FatBits Cursor Loupe (`7-dot slider`)**: live 2x / 3x / 4x cursor-following pixel magnifier with FatBits grid.
   - **ALSA XRUN Auto-Recovery + RAM Disk Pre-Warm**: zero `Broken pipe` audio hangs across suspend/resume, and all Mac disks pre-warmed into RAM page cache at boot.
 
@@ -68,6 +70,18 @@ Embeds **QuickJS** (ES2023 modules, pure C, zero Node.js/SSE2 dependency) direct
   <img src="docs/images/ascii-halftone-abu-simbel.png" width="32%" alt="ASCII Magic Halftone Abu Simbel Colossi" />
 </p>
 
+### 5. 1984 Macintosh AI Assistant + NetEase Cloud 1984 + Bili 1984 Cinema
+Three pure 1-bit 1984 Desk Accessories built directly into `xo1d` with `XGrabKeyboard` isolation, local-only `600` credential storage (`/opt/mac/deepseek.key`, `/opt/mac/ncm.cookie`, `/opt/mac/bili.cookie` — never included in releases), and full voice cross-integration:
+
+<p align="center">
+  <img src="docs/images/agent-1984-chat.png" width="49%" alt="1984 Macintosh Assistant with DeepSeek Web Search & 1984 MacinTalk Voice" />
+  <img src="docs/images/netease-1984-qr.png" width="49%" alt="NetEase Cloud 1984 Spinning Atkinson Vinyl, Synced Lyrics & 1-bit QR Login" />
+</p>
+<p align="center">
+  <img src="docs/images/bili-1984-wall.png" width="49%" alt="Bili 1984 3x2 Atkinson 1-bit Video Thumbnail Wall" />
+  <img src="docs/images/bili-1984-cinema.png" width="49%" alt="Bili 1984 800x450 QuickTime 1-bit Cinema & Danmaku" />
+</p>
+
 ---
 
 ## Architecture · 系统架构
@@ -101,7 +115,9 @@ flowchart LR
 | **Bottom-Right Power Button** | **Short press**: Open Host Shell · **Hold 4s**: Hardware EC Power Off | **Short press**: Step Back → 1984 Mac | **Short press**: Exit back to Host Shell (`0.18s`) | **Short press**: Save SRAM & exit to Games list (`0.2s`) |
 
 ### Laptop Top-Row Keys · 笔记本顶部功能键
-- **Search (Magnifying Glass)**: 1984 Macintosh Spotlight Search
+- **Search (Magnifying Glass)**: 1984 Macintosh AI Assistant (DeepSeek Voice / Web / Mac / Music / Bili control)
+- **`Alt+M` / Host `9`**: NetEase Cloud 1984 (`Alt+Space` Play/Pause, `Alt+←/→` Prev/Next in background)
+- **`Alt+B` / Host `0`**: Bili 1984 (3×2 Video Wall + 800×450 1-bit Cinema + Danmaku + Audio-Only Podcast)
 - **Circle 1 (`F1`)**: Atkinson 1984 Camera (`Space/Enter` to snap → mounts MacPaint floppy)
 - **Circle 2 (`F2`)**: Sunlight E-Paper Reading Mode (auto-freezes DCON after 3s idle in Mac; never freezes during gameplay)
 - **Circle 3 (`F3`)**: Mac Speed `8x Smooth` ↔ `1x Classic (8MHz)` (in games: Fast-Forward)
@@ -119,7 +135,9 @@ flowchart LR
 ```bash
 sudo apt-get update
 sudo apt-get install -y gcc g++ make libx11-dev libxext-dev libfreetype-dev \
-    libpng-dev libasound2-dev hfsutils python3 fonts-wqy-microhei fonts-dejavu-core
+    libpng-dev libasound2-dev libavformat-dev libavcodec-dev libswresample-dev \
+    libavutil-dev hfsutils mpg123 python3 python3-pil python3-qrcode \
+    fonts-wqy-microhei fonts-dejavu-core
 ```
 
 ### 2. Build & Install `xo1d`, `xo1-emu`, Scripts & Services

@@ -3,8 +3,18 @@ build/
 *.o
 xo1d
 xo1-emu
+xo1-ascii
+mac-voice-fx
+bili-player
 minivmac
 minivmac-portrait
+
+# Secrets & user login sessions (NEVER commit)
+*.key
+*.cookie
+agent-config.json
+*.1bit
+*.mp3
 
 # Proprietary / user-supplied ROMs & disk images (never commit)
 *.ROM

@@ -16,6 +16,7 @@
 #define _GNU_SOURCE
 #include "xo1_agent.h"
 #include "xo1_shell.h"
+#include "xo1_shm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,8 +98,8 @@ static int ag_scr = 0;
 static Window ag_root = 0;
 static Window ag_win = 0;
 static GC ag_gc = 0;
-static XImage *ag_img = NULL;
-static uint16_t ag_fb[AG_W * AG_H];
+static XoShmBuf ag_surf;
+static uint16_t *ag_fb = NULL;
 static MacAgentAPI ag_api;
 
 /* UI State */
@@ -434,47 +435,7 @@ static void add_msg(int kind, const char *text, int from_voice, int web_used) {
     rebuild_vlines();
 }
 
-/* --- Main 1984 1-bit Window Renderer --- */
-static void agent_draw(void) {
-    if (!ag_open || !ag_dpy || !ag_win) return;
-
-    p_stipple(0, 0, AG_W, AG_H);
-    p_fill(4, 4, AG_W - 4, AG_H - 4, BLK);
-    int bw = AG_W - 4, bh = AG_H - 4;
-    p_fill(0, 0, bw, bh, WHT);
-    p_rect(0, 0, bw, bh, 2, BLK);
-
-    /* === 1984 Classic Pinstripe Title Bar (y=0..36) === */
-    p_fill(0, 35, bw, 2, BLK);
-    for (int py = 6; py <= 28; py += 4) {
-        p_fill(6, py, bw - 12, 2, BLK);
-    }
-    /* Close Box (left) */
-    p_fill(14, 7, 22, 22, WHT);
-    p_rect(16, 9, 18, 18, 2, BLK);
-
-    /* Centered Title Knockout with 16x16 Happy Mac */
-    const char *title = "Macintosh Assistant";
-    int tw = shell_text_width_slot(SF_BOLD_18, title);
-    int box_w = tw + 46;
-    int bx = (bw - box_w) / 2;
-    p_fill(bx, 4, box_w, 29, WHT);
-    draw_bitmap16(bx + 10, 10, ICON_HAPPY_MAC, 1, BLK);
-    p_text(SF_BOLD_18, bx + 32, 25, tw + 8, title, BLK);
-
-    /* === Toolbar (y=37..72) === */
-    p_fill(2, 72, bw - 4, 1, BLK);
-    draw_checkbox(R_CHK_WEB, "Web Search", opt_web);
-    draw_checkbox(R_CHK_TTS, "Speak (TTS)", opt_tts);
-    draw_checkbox(R_CHK_THK, "Deep Think", opt_think);
-
-    p_rrect_1bit(R_VOICE.x, R_VOICE.y, R_VOICE.w, R_VOICE.h, 0, 1);
-    p_text_center(SF_BOLD_13, R_VOICE.x, R_VOICE.w, R_VOICE.y + 18,
-                  VOICE_LABELS[opt_voice_idx % 3], BLK);
-
-    p_rrect_1bit(R_CLEAR.x, R_CLEAR.y, R_CLEAR.w, R_CLEAR.h, 0, 1);
-    p_text_center(SF_BOLD_13, R_CLEAR.x, R_CLEAR.w, R_CLEAR.y + 18, "Clear", BLK);
-
+static void draw_agent_view(void) {
     /* === Main Chat Viewport + Classic 1984 Scrollbar === */
     p_fill(R_VIEW.x, R_VIEW.y, R_VIEW.w, R_VIEW.h, WHT);
     p_rect(R_VIEW.x, R_VIEW.y, R_VIEW.w, R_VIEW.h, 2, BLK);
@@ -566,9 +527,11 @@ static void agent_draw(void) {
             y += 24;
         }
     }
+}
 
-    /* === Live Activity Strip (y=546..576) === */
-    int sy = 548;
+static void draw_agent_status(void) {
+    int bw = AG_W - 4, sy = 548;
+    p_fill(14, sy, bw - 28, 26, WHT);
     if (ag_state == ST_RECORDING) {
         p_fill(14, sy, bw - 28, 26, BLK);
         draw_bitmap16(22, sy + 5, ICON_MIC, 1, WHT);
@@ -600,8 +563,9 @@ static void agent_draw(void) {
         snprintf(info, sizeof(info), "Ready  |  Model: %s  |  Press [Tab] to speak or type below", ag_model);
         p_text(SF_REG_13, 18, sy + 18, bw - 36, info, BLK);
     }
+}
 
-    /* === Input Bar + Voice Button + Iconic 1984 Double-Ring Default Send Button === */
+static void draw_agent_input(void) {
     p_fill(R_INPUT.x, R_INPUT.y, R_INPUT.w, R_INPUT.h, WHT);
     p_rect(R_INPUT.x, R_INPUT.y, R_INPUT.w, R_INPUT.h, 2, BLK);
     p_text(SF_BOLD_18, R_INPUT.x + 10, R_INPUT.y + 27, 20, ">", BLK);
@@ -619,6 +583,52 @@ static void agent_draw(void) {
             if (cx < R_INPUT.x + R_INPUT.w - 10) p_fill(cx, R_INPUT.y + 10, 8, 20, BLK);
         }
     }
+}
+
+/* --- Main 1984 1-bit Window Renderer --- */
+static void agent_draw(void) {
+    if (!ag_open || !ag_dpy || !ag_win || !ag_fb) return;
+
+    p_stipple(0, 0, AG_W, AG_H);
+    p_fill(4, 4, AG_W - 4, AG_H - 4, BLK);
+    int bw = AG_W - 4, bh = AG_H - 4;
+    p_fill(0, 0, bw, bh, WHT);
+    p_rect(0, 0, bw, bh, 2, BLK);
+
+    /* === 1984 Classic Pinstripe Title Bar (y=0..36) === */
+    p_fill(0, 35, bw, 2, BLK);
+    for (int py = 6; py <= 28; py += 4) {
+        p_fill(6, py, bw - 12, 2, BLK);
+    }
+    /* Close Box (left) */
+    p_fill(14, 7, 22, 22, WHT);
+    p_rect(16, 9, 18, 18, 2, BLK);
+
+    /* Centered Title Knockout with 16x16 Happy Mac */
+    const char *title = "Macintosh Assistant";
+    int tw = shell_text_width_slot(SF_BOLD_18, title);
+    int box_w = tw + 46;
+    int bx = (bw - box_w) / 2;
+    p_fill(bx, 4, box_w, 29, WHT);
+    draw_bitmap16(bx + 10, 10, ICON_HAPPY_MAC, 1, BLK);
+    p_text(SF_BOLD_18, bx + 32, 25, tw + 8, title, BLK);
+
+    /* === Toolbar (y=37..72) === */
+    p_fill(2, 72, bw - 4, 1, BLK);
+    draw_checkbox(R_CHK_WEB, "Web Search", opt_web);
+    draw_checkbox(R_CHK_TTS, "Speak (TTS)", opt_tts);
+    draw_checkbox(R_CHK_THK, "Deep Think", opt_think);
+
+    p_rrect_1bit(R_VOICE.x, R_VOICE.y, R_VOICE.w, R_VOICE.h, 0, 1);
+    p_text_center(SF_BOLD_13, R_VOICE.x, R_VOICE.w, R_VOICE.y + 18,
+                  VOICE_LABELS[opt_voice_idx % 3], BLK);
+
+    p_rrect_1bit(R_CLEAR.x, R_CLEAR.y, R_CLEAR.w, R_CLEAR.h, 0, 1);
+    p_text_center(SF_BOLD_13, R_CLEAR.x, R_CLEAR.w, R_CLEAR.y + 18, "Clear", BLK);
+
+    draw_agent_view();
+    draw_agent_status();
+    draw_agent_input();
 
     int rec_on = (ag_state == ST_RECORDING);
     p_rrect_1bit(R_BTN_MIC.x, R_BTN_MIC.y, R_BTN_MIC.w, R_BTN_MIC.h, rec_on, 2);
@@ -636,10 +646,30 @@ static void agent_draw(void) {
     p_text_center(SF_REG_13, 4, bw - 8, bh - 8,
                   "[Tab] Speak   [Return] Send   [Up/Down] Scroll   [Ctrl+W] Web   [Ctrl+T] TTS   [Esc] Return to Mac", BLK);
 
-    if (ag_img) {
-        XPutImage(ag_dpy, ag_win, ag_gc, ag_img, 0, 0, 0, 0, AG_W, AG_H);
-        XFlush(ag_dpy);
-    }
+    xo_shm_put(&ag_surf, ag_dpy, ag_win, ag_gc, 0, 0, AG_W, AG_H);
+    XFlush(ag_dpy);
+}
+
+/* Fast MIT-SHM partial redraws (~1ms for typing, blinking cursor, animations, scrolling!) */
+static void agent_draw_input_only(void) {
+    if (!ag_open || !ag_dpy || !ag_win || !ag_fb) return;
+    draw_agent_input();
+    xo_shm_put(&ag_surf, ag_dpy, ag_win, ag_gc, R_INPUT.x, R_INPUT.y, R_INPUT.w, R_INPUT.h);
+    XFlush(ag_dpy);
+}
+
+static void agent_draw_status_only(void) {
+    if (!ag_open || !ag_dpy || !ag_win || !ag_fb) return;
+    draw_agent_status();
+    xo_shm_put(&ag_surf, ag_dpy, ag_win, ag_gc, 14, 548, AG_W - 32, 26);
+    XFlush(ag_dpy);
+}
+
+static void agent_draw_view_only(void) {
+    if (!ag_open || !ag_dpy || !ag_win || !ag_fb) return;
+    draw_agent_view();
+    xo_shm_put(&ag_surf, ag_dpy, ag_win, ag_gc, R_VIEW.x, R_VIEW.y, (R_SB_UP.x + R_SB_UP.w) - R_VIEW.x, R_VIEW.h);
+    XFlush(ag_dpy);
 }
 
 /* --- Audio Helpers (TTS & ASR Recording) --- */
@@ -723,6 +753,38 @@ static const char *json_find_key(const char *json, const char *key) {
     return NULL;
 }
 
+static int hex_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+    return -1;
+}
+
+static size_t append_utf8(char *out, size_t o, size_t out_sz, uint32_t cp) {
+    if (cp < 0x80) {
+        if (o + 1 < out_sz) out[o++] = (char)cp;
+    } else if (cp < 0x800) {
+        if (o + 2 < out_sz) {
+            out[o++] = (char)(0xC0 | (cp >> 6));
+            out[o++] = (char)(0x80 | (cp & 0x3F));
+        }
+    } else if (cp < 0x10000) {
+        if (o + 3 < out_sz) {
+            out[o++] = (char)(0xE0 | (cp >> 12));
+            out[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            out[o++] = (char)(0x80 | (cp & 0x3F));
+        }
+    } else if (cp <= 0x10FFFF) {
+        if (o + 4 < out_sz) {
+            out[o++] = (char)(0xF0 | (cp >> 18));
+            out[o++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+            out[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            out[o++] = (char)(0x80 | (cp & 0x3F));
+        }
+    }
+    return o;
+}
+
 static int json_get_str(const char *json, const char *key, char *out, size_t out_sz) {
     const char *p = json_find_key(json, key);
     if (!p || *p != '"') return 0;
@@ -731,11 +793,32 @@ static int json_get_str(const char *json, const char *key, char *out, size_t out
     while (*p && *p != '"' && o + 1 < out_sz) {
         if (*p == '\\' && p[1]) {
             p++;
-            if (*p == 'n') out[o++] = '\n';
-            else if (*p == 'r') out[o++] = '\r';
-            else if (*p == 't') out[o++] = '\t';
-            else out[o++] = *p;
-            p++;
+            if (*p == 'n') { out[o++] = '\n'; p++; }
+            else if (*p == 'r') { out[o++] = '\r'; p++; }
+            else if (*p == 't') { out[o++] = '\t'; p++; }
+            else if (*p == 'u' && p[1] && p[2] && p[3] && p[4]) {
+                int h0 = hex_val(p[1]), h1 = hex_val(p[2]), h2 = hex_val(p[3]), h3 = hex_val(p[4]);
+                if (h0 >= 0 && h1 >= 0 && h2 >= 0 && h3 >= 0) {
+                    uint32_t cp = (uint32_t)((h0 << 12) | (h1 << 8) | (h2 << 4) | h3);
+                    p += 5;
+                    if (cp >= 0xD800 && cp <= 0xDBFF && p[0] == '\\' && p[1] == 'u' &&
+                        p[2] && p[3] && p[4] && p[5]) {
+                        int l0 = hex_val(p[2]), l1 = hex_val(p[3]), l2 = hex_val(p[4]), l3 = hex_val(p[5]);
+                        if (l0 >= 0 && l1 >= 0 && l2 >= 0 && l3 >= 0) {
+                            uint32_t lo = (uint32_t)((l0 << 12) | (l1 << 8) | (l2 << 4) | l3);
+                            if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                                cp = 0x10000 + (((cp - 0xD800) << 10) | (lo - 0xDC00));
+                                p += 6;
+                            }
+                        }
+                    }
+                    o = append_utf8(out, o, out_sz, cp);
+                } else {
+                    out[o++] = *p++;
+                }
+            } else {
+                out[o++] = *p++;
+            }
         } else {
             out[o++] = *p++;
         }
@@ -1034,7 +1117,7 @@ static void scroll_by(int delta) {
     if (scroll_top < 0) scroll_top = 0;
     if (scroll_top > max_top) scroll_top = max_top;
     auto_scroll = (scroll_top >= max_top);
-    agent_draw();
+    agent_draw_view_only();
 }
 
 /* --- Public API --- */
@@ -1069,8 +1152,9 @@ void agent_open(void) {
         Cursor cur = XCreateFontCursor(ag_dpy, XC_left_ptr);
         XDefineCursor(ag_dpy, ag_win, cur);
         ag_gc = XCreateGC(ag_dpy, ag_win, 0, NULL);
-        ag_img = XCreateImage(ag_dpy, DefaultVisual(ag_dpy, ag_scr), 16, ZPixmap, 0,
-            (char *)ag_fb, AG_W, AG_H, 16, AG_W * 2);
+        if (xo_shm_init(&ag_surf, ag_dpy, ag_scr, AG_W, AG_H)) {
+            ag_fb = ag_surf.px;
+        }
     }
 
     ag_open = 1;
@@ -1089,7 +1173,6 @@ void agent_open(void) {
     py_send_raw("{\"cmd\":\"status\"}\n");
 
     XMapRaised(ag_dpy, ag_win);
-    XSync(ag_dpy, False);
     /* Grab X11 keyboard so zero keystrokes leak into Mini vMac behind us */
     XGrabKeyboard(ag_dpy, ag_win, True, GrabModeAsync, GrabModeAsync, CurrentTime);
     agent_draw();
@@ -1215,33 +1298,34 @@ void agent_tick(uint64_t now_ms) {
         }
     }
 
-    int need_redraw = 0;
-    if (ag_state == ST_RECORDING && now_ms - ag_last_anim_ms >= 200) {
+    if (ag_state == ST_RECORDING && now_ms > ag_last_anim_ms && now_ms - ag_last_anim_ms >= 200) {
         ag_last_anim_ms = now_ms;
         ag_anim_frame++;
-        double sec = (double)(now_ms - rec_start_ms) / 1000.0;
+        double sec = (now_ms > rec_start_ms) ? ((double)(now_ms - rec_start_ms) / 1000.0) : 0.0;
         snprintf(ag_status_txt, sizeof(ag_status_txt),
                  "Listening %.1fs - press [Tab] to send, [Esc] to cancel", sec);
-        need_redraw = 1;
-    } else if ((ag_state != ST_IDLE || tts_pid > 0) && now_ms - ag_last_anim_ms >= 240) {
+        agent_draw_status_only();
+    } else if ((ag_state != ST_IDLE || tts_pid > 0) && now_ms > ag_last_anim_ms && now_ms - ag_last_anim_ms >= 240) {
         ag_last_anim_ms = now_ms;
         ag_anim_frame++;
-        need_redraw = 1;
+        agent_draw_status_only();
     }
 
-    if (now_ms - ag_last_blink_ms >= 520) {
+    if (now_ms > ag_last_blink_ms && now_ms - ag_last_blink_ms >= 520) {
         ag_last_blink_ms = now_ms;
         ag_cursor_on = !ag_cursor_on;
-        need_redraw = 1;
+        agent_draw_input_only();
     }
-
-    if (need_redraw) agent_draw();
 }
 
 int agent_handle_xevent(const XEvent *ev) {
     if (!ag_open) return 0;
     if (ev->type == Expose && ev->xexpose.window == ag_win) {
-        agent_draw();
+        if (ev->xexpose.count == 0) {
+            xo_shm_put(&ag_surf, ag_dpy, ag_win, ag_gc, ev->xexpose.x, ev->xexpose.y,
+                       ev->xexpose.width, ev->xexpose.height);
+            XFlush(ag_dpy);
+        }
         return 1;
     }
     if (ev->type == ButtonPress && ev->xbutton.window == ag_win) {
@@ -1307,7 +1391,8 @@ int agent_handle_key(int code, int val) {
 
     if (val == 0) return 1;
 
-    if (code == KEY_ESC || code == KEY_CAMERA || code == KEY_SEARCH || code == BTN_EAST) {
+    /* OLPC XO-1 physical bezel: BTN_SOUTH=×(Cancel/Close), BTN_EAST=✓(Confirm/Send) */
+    if (code == KEY_ESC || code == KEY_CAMERA || code == KEY_SEARCH || code == BTN_SOUTH) {
         if (val != 1) return 1;
         if (ag_state == ST_RECORDING) {
             stop_recording(0);
@@ -1349,8 +1434,8 @@ int agent_handle_key(int code, int val) {
     if (code == KEY_PAGEUP)                          { scroll_by(-10); return 1; }
     if (code == KEY_PAGEDOWN)                        { scroll_by(+10); return 1; }
 
-    /* Return or Bezel Checkmark sends text or finishes recording */
-    if ((code == KEY_ENTER || code == BTN_SOUTH) && val == 1) {
+    /* Return or Bezel Checkmark (BTN_EAST=✓) sends text or finishes recording */
+    if ((code == KEY_ENTER || code == BTN_EAST) && val == 1) {
         if (ag_state == ST_RECORDING) {
             stop_recording(1);
         } else if (inp_len > 0 && ag_state == ST_IDLE) {
@@ -1373,7 +1458,7 @@ int agent_handle_key(int code, int val) {
     if (code == KEY_BACKSPACE) {
         if (inp_len > 0) {
             inp_buf[--inp_len] = '\0';
-            agent_draw();
+            agent_draw_input_only();
         }
         return 1;
     }
@@ -1382,7 +1467,7 @@ int agent_handle_key(int code, int val) {
     if (ch && inp_len < (int)sizeof(inp_buf) - 2) {
         inp_buf[inp_len++] = ch;
         inp_buf[inp_len] = '\0';
-        agent_draw();
+        agent_draw_input_only();
     }
     return 1;
 }

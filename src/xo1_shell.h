@@ -30,6 +30,9 @@ typedef struct {
 
 void shell_init(Display *dpy, int scr_num, Window root_win, const ShellHostAPI *api);
 int  shell_is_open(void);
+int  shell_is_busy(void);
+const uint16_t *shell_get_mac_thumb(void);
+const uint16_t *shell_capture_mac_thumb(void);
 void shell_open(void);
 void shell_open_keep_thumb(void);
 void shell_open_games(void);
@@ -39,6 +42,7 @@ void shell_close(void);
 void shell_close_keep_paused(void);
 void shell_toggle(void);
 void shell_redraw(void);
+void shell_redraw_hw(void);
 void shell_tick(uint64_t now_ms);
 int  shell_handle_xevent(const XEvent *ev);
 int  shell_handle_key(int code, int val);

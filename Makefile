@@ -8,8 +8,8 @@ QUICKJS_DIR ?= /tmp/quickjs
 
 all: xo1d xo1-emu mac-voice-fx bili-player
 
-xo1d: src/xo1d.c src/xo1_shell.c src/xo1_shell.h src/xo1_agent.c src/xo1_agent.h src/xo1_music.c src/xo1_music.h src/xo1_bili.c src/xo1_bili.h src/xo1_font.h
-	$(CC) $(CFLAGS) -Wno-unused-parameter -I/usr/include/freetype2 -Isrc src/xo1d.c src/xo1_shell.c src/xo1_agent.c src/xo1_music.c src/xo1_bili.c -o $@ -lX11 -lfreetype -lpng -lm
+xo1d: src/xo1d.c src/xo1_shell.c src/xo1_shell.h src/xo1_agent.c src/xo1_agent.h src/xo1_music.c src/xo1_music.h src/xo1_bili.c src/xo1_bili.h src/xo1_font.h src/xo1_shm.h
+	$(CC) $(CFLAGS) -Wno-unused-parameter -I/usr/include/freetype2 -Isrc src/xo1d.c src/xo1_shell.c src/xo1_agent.c src/xo1_music.c src/xo1_bili.c -o $@ -lX11 -lXext -lfreetype -lpng -lm
 
 xo1-emu: src/xo1-emu.c
 	$(CC) $(EMUFLAGS) src/xo1-emu.c -o $@ -lX11 -lXext -lasound -ldl

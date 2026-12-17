@@ -148,6 +148,9 @@ def cmd_connect(ssid, psk):
             print("ERR\t无效的热点名称")
             return 1
         if psk:
+            run(["wpa_cli", "-i", IFACE, "set_network", nid, "key_mgmt", "WPA-PSK"], timeout=4)
+            run(["wpa_cli", "-i", IFACE, "set_network", nid, "ieee80211w", "0"], timeout=4)
+            run(["wpa_cli", "-i", IFACE, "set_network", nid, "scan_ssid", "1"], timeout=4)
             q_psk = '"' + psk.replace("\\", "\\\\").replace('"', '\\"') + '"'
             rc, out, _ = run(["wpa_cli", "-i", IFACE, "set_network", nid, "psk", q_psk], timeout=4)
             if "OK" not in out:
@@ -158,9 +161,10 @@ def cmd_connect(ssid, psk):
 
     run(["wpa_cli", "-i", IFACE, "select_network", nid], timeout=4)
     run(["wpa_cli", "-i", IFACE, "enable_network", nid], timeout=4)
+    run(["wpa_cli", "-i", IFACE, "reassociate"], timeout=4)
 
     connected = False
-    for _ in range(24):
+    for _ in range(32):
         time.sleep(0.5)
         st = wpa_status()
         if st.get("wpa_state") == "COMPLETED" and unescape_ssid(st.get("ssid", "")) == ssid:
@@ -174,6 +178,7 @@ def cmd_connect(ssid, psk):
 
     run(["wpa_cli", "-i", IFACE, "save_config"], timeout=4)
     run(["dhclient", "-r", IFACE], timeout=4)
+    run(["ip", "addr", "flush", "dev", IFACE], timeout=4)
     run(["dhclient", "-1", IFACE], timeout=12)
     st = wpa_status()
     ip = st.get("ip_address", "")

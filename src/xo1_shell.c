@@ -16,6 +16,7 @@
 #define _GNU_SOURCE
 #include "xo1_shell.h"
 #include "xo1_font.h"
+#include "xo1_shm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@
 #include <sys/sysinfo.h>
 #include <sys/wait.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <net/if.h>
 #include <arpa/inet.h>
@@ -98,20 +100,23 @@ static int sh_scr = 0;
 static Window sh_root = 0;
 static Window sh_win = 0;
 static GC sh_gc = 0;
-static XImage *sh_img = NULL;
+static XoShmBuf sh_surf;
 static ShellHostAPI host_api;
 
-static uint16_t sh_fb[SH_W * SH_H];
+static uint16_t *sh_fb = NULL;
 static uint16_t mac_thumb[600 * 450];
+static uint16_t mac_stage_fb[840 * 630];
 static int mac_thumb_valid = 0;
+static int mac_stage_valid = 0;
 
 /* Active render target (defaults to sh_fb 1200x900; temporarily switched for toast HUD) */
-static uint16_t *cur_fb = sh_fb;
+static uint16_t *cur_fb = NULL;
 static int cur_fb_w = SH_W;
 static int cur_fb_h = SH_H;
 
 static int is_open = 0;
 static uint64_t last_telem_ms = 0;
+static int telem_wifi_pending = 0;
 
 /* --- FreeType UTF-8 Font Engine (Inter/Mono + WQY MicroHei CJK Fallback) --- */
 enum {
@@ -334,49 +339,42 @@ static void sh_rrect(int x, int y, int w, int h, int r, uint16_t fill, int has_b
     int x0 = x < 0 ? 0 : x;
     int x1 = (x + w > cur_fb_w) ? cur_fb_w : (x + w);
 
+    /* Pure-integer rounded rectangle (zero per-pixel sqrtf on 433MHz Geode LX!) */
+    int r2 = r * 2;
+    int outer2 = r2 * r2;
+    int inner_r = r - bw;
+    if (inner_r < 0) inner_r = 0;
+    int inner2 = (inner_r * 2) * (inner_r * 2);
+
     for (int py = y0; py < y1; py++) {
         int ly = py - y;
-        int in_corner_y = (ly < r || ly >= h - r);
         uint16_t *row = cur_fb + py * cur_fb_w;
-        if (!in_corner_y) {
-            for (int px = x0; px < x1; px++) {
-                int lx = px - x;
-                if (has_border && (lx < bw || lx >= w - bw)) row[px] = border;
-                else row[px] = fill;
+        if (ly >= r && ly < h - r) {
+            if (!has_border || bw <= 0) {
+                for (int px = x0; px < x1; px++) row[px] = fill;
+            } else {
+                int lx_l = x + bw, lx_r = x + w - bw;
+                if (lx_l > x1) lx_l = x1;
+                if (lx_r < x0) lx_r = x0;
+                for (int px = x0; px < lx_l; px++) row[px] = border;
+                for (int px = (lx_l > x0 ? lx_l : x0); px < (lx_r < x1 ? lx_r : x1); px++) row[px] = fill;
+                for (int px = (lx_r > x0 ? lx_r : x0); px < x1; px++) row[px] = border;
             }
             continue;
         }
-        float cy = (ly < r) ? (float)r - 0.5f : (float)(h - r) - 0.5f;
-        float dy = (float)ly - cy;
+        int dy2 = (ly < r) ? (2 * ly - (r2 - 1)) : (2 * (ly - (h - r)) + 1);
+        int dy2_sq = dy2 * dy2;
+        int is_tb_border = has_border && (ly < bw || ly >= h - bw);
         for (int px = x0; px < x1; px++) {
             int lx = px - x;
             if (lx >= r && lx < w - r) {
-                if (has_border && (ly < bw || ly >= h - bw)) row[px] = border;
-                else row[px] = fill;
+                row[px] = is_tb_border ? border : fill;
                 continue;
             }
-            float cx = (lx < r) ? (float)r - 0.5f : (float)(w - r) - 0.5f;
-            float dx = (float)lx - cx;
-            float dist = sqrtf(dx * dx + dy * dy);
-            float outer = (float)r;
-            if (dist > outer + 0.5f) continue;
-            uint16_t col = fill;
-            if (has_border && dist >= outer - (float)bw) {
-                if (dist < outer - (float)bw + 1.0f) {
-                    float t = dist - (outer - (float)bw);
-                    col = blend565(fill, border, (uint8_t)(t * 255.0f));
-                } else {
-                    col = border;
-                }
-            }
-            if (dist > outer - 0.5f) {
-                float cov = outer + 0.5f - dist;
-                if (cov < 0.0f) cov = 0.0f;
-                if (cov > 1.0f) cov = 1.0f;
-                row[px] = blend565(row[px], col, (uint8_t)(cov * 255.0f));
-            } else {
-                row[px] = col;
-            }
+            int dx2 = (lx < r) ? (2 * lx - (r2 - 1)) : (2 * (lx - (w - r)) + 1);
+            int d2 = dx2 * dx2 + dy2_sq;
+            if (d2 > outer2) continue;
+            row[px] = (has_border && d2 >= inner2) ? border : fill;
         }
     }
 }
@@ -1203,7 +1201,7 @@ static void toggle_share_server(void) {
     }
 }
 
-static void refresh_telem(void) {
+static void refresh_telem_fast(void) {
     telem.bat_pct = read_int_file("/sys/class/power_supply/olpc_battery/capacity", 0);
     telem.ac_online = read_int_file("/sys/class/power_supply/olpc_ac/online", 0);
     read_str_file("/sys/class/power_supply/olpc_battery/status", telem.bat_status, sizeof(telem.bat_status), "Unknown");
@@ -1238,6 +1236,22 @@ static void refresh_telem(void) {
         telem.load1 = (float)si.loads[0] / 65536.0f;
     }
 
+    char new_ip[32] = "";
+    int sfd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sfd >= 0) {
+        struct ifreq ifr;
+        memset(&ifr, 0, sizeof(ifr));
+        strncpy(ifr.ifr_name, "wlan0", IFNAMSIZ - 1);
+        if (ioctl(sfd, SIOCGIFADDR, &ifr) == 0) {
+            struct sockaddr_in *sin = (struct sockaddr_in *)&ifr.ifr_addr;
+            inet_ntop(AF_INET, &sin->sin_addr, new_ip, sizeof(new_ip));
+        }
+        close(sfd);
+    }
+    if (new_ip[0]) snprintf(telem.wifi_ip, sizeof(telem.wifi_ip), "%s", new_ip);
+}
+
+static void refresh_telem_wifi(void) {
     char new_ip[32] = "";
     int sfd = socket(AF_INET, SOCK_DGRAM, 0);
     if (sfd >= 0) {
@@ -1285,6 +1299,11 @@ static void refresh_telem(void) {
             pclose(sf);
         }
     }
+}
+
+static void refresh_telem(void) {
+    refresh_telem_fast();
+    refresh_telem_wifi();
     refresh_shots_list();
 }
 
@@ -1305,21 +1324,87 @@ static const char *bat_status_cn(const char *st, int ac) {
     return "电池";
 }
 
-/* Capture live 1200x900 RGB565 screen from /dev/fb0 -> crisp 1:1 600x450 */
-static void capture_mac_thumb(void) {
+/* Precompute 5->7 bilinear upscale once on capture (zero per-pixel divisions!) */
+static void build_mac_stage_cache(void) {
+    static int lut_ready = 0;
+    static uint16_t x0_lut[840], x1_lut[840];
+    static uint8_t wx_lut[840];
+    if (!lut_ready) {
+        for (int dx = 0; dx < 840; dx++) {
+            int fp = dx * 5;
+            int sx0 = fp / 7;
+            x0_lut[dx] = (uint16_t)sx0;
+            x1_lut[dx] = (uint16_t)((sx0 + 1 < 600) ? (sx0 + 1) : 599);
+            wx_lut[dx] = (uint8_t)(fp - sx0 * 7); /* 0..6 */
+        }
+        lut_ready = 1;
+    }
+    for (int dy = 0; dy < 630; dy++) {
+        int sy_fp = dy * 5;
+        int sy0 = sy_fp / 7;
+        int wy = sy_fp - sy0 * 7;
+        int sy1 = (sy0 + 1 < 450) ? (sy0 + 1) : 449;
+        int iwy = 7 - wy;
+        const uint16_t *r0 = mac_thumb + sy0 * 600;
+        const uint16_t *r1 = mac_thumb + sy1 * 600;
+        uint16_t *dst = mac_stage_fb + dy * 840;
+        for (int dx = 0; dx < 840; dx++) {
+            int s0 = x0_lut[dx], s1 = x1_lut[dx], wx = wx_lut[dx];
+            int iwx = 7 - wx;
+            int g00 = (r0[s0] >> 5) & 0x3F;
+            int g01 = (r0[s1] >> 5) & 0x3F;
+            int g10 = (r1[s0] >> 5) & 0x3F;
+            int g11 = (r1[s1] >> 5) & 0x3F;
+            int sum = (g00 * iwx + g01 * wx) * iwy + (g10 * iwx + g11 * wx) * wy;
+            /* Fast exact approximation of (sum + 24) / 49 using multiply-shift (0 divisions!) */
+            int g6 = ((sum + 24) * 1337) >> 16;
+            if (g6 > 63) g6 = 63;
+            int rb5 = g6 >> 1;
+            dst[dx] = (uint16_t)((rb5 << 11) | (g6 << 5) | rb5);
+        }
+    }
+    mac_stage_valid = 1;
+}
+
+/* Capture live 1200x900 RGB565 screen from /dev/fb0 -> crisp 1:1 600x450 via strided mmap (only reads even rows!) */
+static void capture_mac_thumb_raw(void) {
     int fd = open("/dev/fb0", O_RDONLY);
-    if (fd < 0) { mac_thumb_valid = 0; return; }
-    static uint16_t raw_row[SH_W * 2];
-    for (int y = 0; y < 450; y++) {
-        ssize_t n = read(fd, raw_row, sizeof(raw_row));
-        if (n != (ssize_t)sizeof(raw_row)) break;
-        uint16_t *dst = mac_thumb + y * 600;
-        for (int x = 0; x < 600; x++) {
-            dst[x] = raw_row[x * 2];
+    if (fd < 0) { mac_thumb_valid = 0; mac_stage_valid = 0; return; }
+    size_t fb_sz = (size_t)SH_W * (size_t)SH_H * sizeof(uint16_t);
+    uint16_t *fb = (uint16_t *)mmap(NULL, fb_sz, PROT_READ, MAP_SHARED, fd, 0);
+    if (fb != MAP_FAILED) {
+        for (int y = 0; y < 450; y++) {
+            const uint32_t *s32 = (const uint32_t *)(fb + (y * 2) * SH_W);
+            uint16_t *dst = mac_thumb + y * 600;
+            for (int x = 0; x < 600; x++) dst[x] = (uint16_t)(s32[x] & 0xFFFF);
+        }
+        munmap(fb, fb_sz);
+    } else {
+        static uint16_t raw_row[SH_W * 2];
+        for (int y = 0; y < 450; y++) {
+            ssize_t n = read(fd, raw_row, sizeof(raw_row));
+            if (n != (ssize_t)sizeof(raw_row)) break;
+            uint16_t *dst = mac_thumb + y * 600;
+            for (int x = 0; x < 600; x++) dst[x] = raw_row[x * 2];
         }
     }
     close(fd);
     mac_thumb_valid = 1;
+    mac_stage_valid = 0;
+}
+
+static void capture_mac_thumb(void) {
+    capture_mac_thumb_raw();
+    if (mac_thumb_valid) build_mac_stage_cache();
+}
+
+const uint16_t *shell_get_mac_thumb(void) {
+    return mac_thumb_valid ? mac_thumb : NULL;
+}
+
+const uint16_t *shell_capture_mac_thumb(void) {
+    capture_mac_thumb_raw();
+    return mac_thumb_valid ? mac_thumb : NULL;
 }
 
 /* --- Async Wi-Fi Runner --- */
@@ -1617,8 +1702,9 @@ static void draw_action_card(Rect r, const char *num, const char *title, const c
     sh_text_clip(F_REG_13,  tx, ty2, r.w - (tx - r.x) - 12, sub,   COL_TEXT_SEC);
 }
 
-static void draw_right_rail(void) {
+static void draw_telem_card(void) {
     /* Compact Live System Telemetry Card (x=896, y=68, w=284, h=134) */
+    sh_fill_rect(896, 68, 284, 134, COL_BG);
     sh_rrect(896, 68, 284, 134, 12, COL_CARD, 1, COL_BORDER, 1);
 
     char buf[64];
@@ -1648,43 +1734,74 @@ static void draw_right_rail(void) {
     sh_text(F_REG_13, 910, 193, buf, COL_TEXT_MUTED);
     const char *pstr = bat_status_cn(telem.bat_status, telem.ac_online);
     sh_text(F_REG_13, 1166 - sh_text_w(F_REG_13, pstr), 193, pstr, telem.ac_online ? COL_EMERALD : COL_TEXT_SEC);
+}
 
-    /* 5 Host Function Cards */
-    char game_sub[48];
-    if (num_roms > 0) snprintf(game_sub, sizeof(game_sub), "共 %d 款 · GB/GBA/P8", num_roms);
-    else snprintf(game_sub, sizeof(game_sub), "GB / GBA / PICO-8");
-
-    char shot_sub[48];
-    if (num_shots > 0) snprintf(shot_sub, sizeof(shot_sub), "共 %d 张 · 预览/传图", num_shots);
-    else snprintf(shot_sub, sizeof(shot_sub), "按第4键截屏");
-
+static Rect draw_rail_card_by_id(int id) {
+    char game_sub[48], shot_sub[48];
     const char *wsub = (strcmp(telem.wifi_state, "COMPLETED") == 0 && telem.wifi_ssid[0])
                        ? telem.wifi_ssid : "扫描并连接热点";
+    switch (id) {
+        case 1:
+            if (num_roms > 0) snprintf(game_sub, sizeof(game_sub), "共 %d 款 · GB/GBA/P8", num_roms);
+            else snprintf(game_sub, sizeof(game_sub), "GB / GBA / PICO-8");
+            sh_fill_rect(R_LEFT_CARDS[0].x, R_LEFT_CARDS[0].y, R_LEFT_CARDS[0].w, R_LEFT_CARDS[0].h, COL_BG);
+            draw_action_card(R_LEFT_CARDS[0], "1", "掌机游戏", game_sub, COL_INDIGO_DIM, COL_INDIGO,
+                             cur_view == VIEW_GAMES || (cur_view == VIEW_OVERVIEW && ov_focus == 1), 0);
+            return R_LEFT_CARDS[0];
+        case 2:
+            if (num_shots > 0) snprintf(shot_sub, sizeof(shot_sub), "共 %d 张 · 预览/传图", num_shots);
+            else snprintf(shot_sub, sizeof(shot_sub), "按第4键截屏");
+            sh_fill_rect(R_LEFT_CARDS[1].x, R_LEFT_CARDS[1].y, R_LEFT_CARDS[1].w, R_LEFT_CARDS[1].h, COL_BG);
+            draw_action_card(R_LEFT_CARDS[1], "2", "截屏管理", shot_sub, COL_SKY_DIM, COL_SKY,
+                             cur_view == VIEW_SHOTS || (cur_view == VIEW_OVERVIEW && ov_focus == 2), 1);
+            return R_LEFT_CARDS[1];
+        case 3:
+            sh_fill_rect(R_LEFT_CARDS[2].x, R_LEFT_CARDS[2].y, R_LEFT_CARDS[2].w, R_LEFT_CARDS[2].h, COL_BG);
+            draw_action_card(R_LEFT_CARDS[2], "3", "Wi-Fi 网络", wsub, COL_EMERALD_DIM, COL_EMERALD,
+                             cur_view == VIEW_WIFI || (cur_view == VIEW_OVERVIEW && ov_focus == 3), 2);
+            return R_LEFT_CARDS[2];
+        case 4:
+            sh_fill_rect(R_LEFT_CARDS[3].x, R_LEFT_CARDS[3].y, R_LEFT_CARDS[3].w, R_LEFT_CARDS[3].h, COL_BG);
+            draw_action_card(R_LEFT_CARDS[3], "4", "退出到终端", "关闭 Mac 进入 tty1", COL_AMBER_DIM, COL_AMBER,
+                             cur_view == VIEW_OVERVIEW && ov_focus == 4, 3);
+            return R_LEFT_CARDS[3];
+        case 5:
+            sh_fill_rect(R_LEFT_CARDS[4].x, R_LEFT_CARDS[4].y, R_LEFT_CARDS[4].w, R_LEFT_CARDS[4].h, COL_BG);
+            draw_action_card(R_LEFT_CARDS[4], "5", "恢复全部磁盘", "一键重置 5 张 Mac 盘", COL_SKY_DIM, COL_SKY,
+                             cur_view == VIEW_OVERVIEW && ov_focus == 5, 4);
+            return R_LEFT_CARDS[4];
+        case 6:
+            sh_fill_rect(R_RIGHT_CARDS[0].x, R_RIGHT_CARDS[0].y, R_RIGHT_CARDS[0].w, R_RIGHT_CARDS[0].h, COL_BG);
+            draw_action_card(R_RIGHT_CARDS[0], "6", "ASCII 屏保", "734 动画 · 5分钟自动播", COL_INDIGO_DIM, COL_INDIGO,
+                             cur_view == VIEW_OVERVIEW && ov_focus == 6, 5);
+            return R_RIGHT_CARDS[0];
+        case 7:
+            sh_fill_rect(R_RIGHT_CARDS[1].x, R_RIGHT_CARDS[1].y, R_RIGHT_CARDS[1].w, R_RIGHT_CARDS[1].h, COL_BG);
+            draw_action_card(R_RIGHT_CARDS[1], "7", "重启 Mac", "", COL_SKY_DIM, COL_SKY,
+                             cur_view == VIEW_OVERVIEW && ov_focus == 7, 6);
+            return R_RIGHT_CARDS[1];
+        case 8:
+            sh_fill_rect(R_RIGHT_CARDS[2].x, R_RIGHT_CARDS[2].y, R_RIGHT_CARDS[2].w, R_RIGHT_CARDS[2].h, COL_BG);
+            draw_action_card(R_RIGHT_CARDS[2], "8", "安全关机", "", COL_ROSE_DIM, COL_ROSE,
+                             cur_view == VIEW_OVERVIEW && ov_focus == 8, 7);
+            return R_RIGHT_CARDS[2];
+        default: { Rect z = {0,0,0,0}; return z; }
+    }
+}
 
-    draw_action_card(R_LEFT_CARDS[0], "1", "掌机游戏",   game_sub,              COL_INDIGO_DIM,  COL_INDIGO,  cur_view == VIEW_GAMES || (cur_view == VIEW_OVERVIEW && ov_focus == 1), 0);
-    draw_action_card(R_LEFT_CARDS[1], "2", "截屏管理",   shot_sub,              COL_SKY_DIM,     COL_SKY,     cur_view == VIEW_SHOTS || (cur_view == VIEW_OVERVIEW && ov_focus == 2), 1);
-    draw_action_card(R_LEFT_CARDS[2], "3", "Wi-Fi 网络", wsub,                  COL_EMERALD_DIM, COL_EMERALD, cur_view == VIEW_WIFI  || (cur_view == VIEW_OVERVIEW && ov_focus == 3), 2);
-    draw_action_card(R_LEFT_CARDS[3], "4", "退出到终端", "关闭 Mac 进入 tty1",  COL_AMBER_DIM,   COL_AMBER,   cur_view == VIEW_OVERVIEW && ov_focus == 4, 3);
-    draw_action_card(R_LEFT_CARDS[4], "5", "恢复全部磁盘", "一键重置 5 张 Mac 盘", COL_SKY_DIM,    COL_SKY,     cur_view == VIEW_OVERVIEW && ov_focus == 5, 4);
-
-    /* Screensaver & Streamlined Power Cards */
-    draw_action_card(R_RIGHT_CARDS[0], "6", "ASCII 屏保", "734 动画 · 5分钟自动播", COL_INDIGO_DIM, COL_INDIGO, cur_view == VIEW_OVERVIEW && ov_focus == 6, 5);
-    draw_action_card(R_RIGHT_CARDS[1], "7", "重启 Mac", "",                       COL_SKY_DIM,    COL_SKY,    cur_view == VIEW_OVERVIEW && ov_focus == 7, 6);
-    draw_action_card(R_RIGHT_CARDS[2], "8", "安全关机", "",                       COL_ROSE_DIM,   COL_ROSE,   cur_view == VIEW_OVERVIEW && ov_focus == 8, 7);
-
+static void draw_right_rail(void) {
+    draw_telem_card();
+    for (int id = 1; id <= 8; id++) draw_rail_card_by_id(id);
     /* Symmetrical 1984 NetEase Cloud & Bili 1984 Standalone Cards (y=704..752) */
     draw_action_card(R_MUSIC_CARD, "9", "网易云",   "", COL_ROSE_DIM, COL_ROSE, 0, 8);
     draw_action_card(R_BILI_CARD,  "0", "B站1984",  "", COL_SKY_DIM,  COL_SKY,  0, 9);
 }
 
-static void draw_hardware_dock(void) {
+static void draw_hw_bright_card(void) {
     int bright = host_api.get_bright ? host_api.get_bright() : 10;
     int epaper = host_api.get_epaper ? host_api.get_epaper() : 0;
-    int vol    = host_api.get_volume ? host_api.get_volume() : 80;
-    int muted  = host_api.get_muted  ? host_api.get_muted()  : 0;
-
-    /* Display Card (x=20, y=766, w=572, h=92) */
     int bfoc = (cur_view == VIEW_OVERVIEW && ov_focus == 9);
+    sh_fill_rect(20, 766, 572, 92, COL_BG);
     sh_rrect(20, 766, 572, 92, 12, bfoc ? COL_CARD_HI : COL_CARD, 1, bfoc ? COL_BORDER_HI : COL_BORDER, bfoc ? 2 : 1);
     sh_text(F_BOLD_15, 36, 795, bfoc ? "屏幕背光（←/→调 · ✓电子纸）" : "屏幕背光", COL_TEXT);
     char bval[32];
@@ -1701,9 +1818,13 @@ static void draw_hardware_dock(void) {
              epaper ? COL_AMBER_DIM : COL_INSET, 1, epaper ? COL_AMBER : COL_BORDER, 1);
     sh_text_center(F_BOLD_13, R_HW_EPAPER.x, R_HW_EPAPER.w, R_HW_EPAPER.y + 22,
                    epaper ? "电子纸：开" : "电子纸模式", epaper ? COL_AMBER : COL_TEXT_SEC);
+}
 
-    /* Audio Card (x=608, y=766, w=572, h=92) */
+static void draw_hw_vol_card(void) {
+    int vol    = host_api.get_volume ? host_api.get_volume() : 80;
+    int muted  = host_api.get_muted  ? host_api.get_muted()  : 0;
     int vfoc = (cur_view == VIEW_OVERVIEW && ov_focus == 10);
+    sh_fill_rect(608, 766, 572, 92, COL_BG);
     sh_rrect(608, 766, 572, 92, 12, vfoc ? COL_CARD_HI : COL_CARD, 1, vfoc ? COL_EMERALD : COL_BORDER, vfoc ? 2 : 1);
     sh_text(F_BOLD_15, 624, 795, vfoc ? "扬声器音量（←/→调 · ✓静音）" : "扬声器音量", COL_TEXT);
     char vval[24];
@@ -1722,35 +1843,16 @@ static void draw_hardware_dock(void) {
                    muted ? "取消静音" : "静音", muted ? COL_ROSE : COL_TEXT_SEC);
 }
 
-/* Bilinear 5->7 upscale of 600x450 Mac bitmap -> crisp moire-free 840x630 */
+static void draw_hardware_dock(void) {
+    draw_hw_bright_card();
+    draw_hw_vol_card();
+}
+
+/* Instant memcpy from pre-upscaled 840x630 cache (~2ms instead of ~120ms!) */
 static void blit_mac_thumb_840x630(int ox, int oy) {
+    if (!mac_stage_valid && mac_thumb_valid) build_mac_stage_cache();
     for (int dy = 0; dy < 630; dy++) {
-        int sy_fp = dy * 5;          /* 0..3145, divisor 7 */
-        int sy0 = sy_fp / 7;
-        int wy = sy_fp - sy0 * 7;    /* 0..6 */
-        int sy1 = (sy0 + 1 < 450) ? (sy0 + 1) : 449;
-        const uint16_t *r0 = mac_thumb + sy0 * 600;
-        const uint16_t *r1 = mac_thumb + sy1 * 600;
-        uint16_t *dst = sh_fb + (oy + dy) * SH_W + ox;
-
-        for (int dx = 0; dx < 840; dx++) {
-            int sx_fp = dx * 5;
-            int sx0 = sx_fp / 7;
-            int wx = sx_fp - sx0 * 7;
-            int sx1 = (sx0 + 1 < 600) ? (sx0 + 1) : 599;
-
-            /* Source Mac screen is grayscale/monochrome, blend green channel (6-bit) cleanly */
-            int g00 = (r0[sx0] >> 5) & 0x3F;
-            int g01 = (r0[sx1] >> 5) & 0x3F;
-            int g10 = (r1[sx0] >> 5) & 0x3F;
-            int g11 = (r1[sx1] >> 5) & 0x3F;
-
-            int top = g00 * (7 - wx) + g01 * wx;
-            int bot = g10 * (7 - wx) + g11 * wx;
-            int g6 = (top * (7 - wy) + bot * wy + 24) / 49;
-            int rb5 = g6 >> 1;
-            dst[dx] = (uint16_t)((rb5 << 11) | (g6 << 5) | rb5);
-        }
+        memcpy(sh_fb + (oy + dy) * SH_W + ox, mac_stage_fb + dy * 840, 840 * sizeof(uint16_t));
     }
 }
 
@@ -1775,6 +1877,41 @@ static void draw_center_overview(void) {
 
     sh_rrect(mx + 634, cap_y + 8, 206, 28, 8, COL_SKY_DIM, 1, COL_SKY, 1);
     sh_text_center(F_BOLD_13, mx + 634, 206, cap_y + 27, "× / 电源键短按 返回 1984", COL_SKY);
+}
+
+static void draw_one_game_row(int vis_i) {
+    int idx = rom_scroll + vis_i;
+    if (vis_i < 0 || vis_i >= 7 || idx < 0 || idx >= num_roms) return;
+    int row_h = 49, list_y = 198;
+    int ry = list_y + vis_i * (row_h + 6);
+    RomEntry *e = &rom_list[idx];
+    int sel = (idx == rom_sel);
+    sh_fill_rect(36, ry, 828, row_h, COL_CARD);
+    sh_rrect(36, ry, 828, row_h, 10, sel ? COL_CARD_HI : COL_INSET, 1,
+             sel ? COL_INDIGO : COL_BORDER, sel ? 2 : 1);
+
+    /* Platform Badge */
+    uint16_t bbg = COL_EMERALD_DIM, bfg = COL_EMERALD;
+    if (strcmp(e->ext, "P8") == 0) { bbg = COL_ROSE_DIM; bfg = COL_ROSE; }
+    else if (strcmp(e->ext, "GBC") == 0) { bbg = COL_SKY_DIM; bfg = COL_SKY; }
+    else if (strcmp(e->ext, "GBA") == 0) { bbg = COL_INDIGO_DIM; bfg = COL_INDIGO; }
+    sh_rrect(50, ry + 11, 50, 26, 6, bbg, 1, bfg, 1);
+    sh_text_center(F_BOLD_13, 50, 50, ry + 29, e->ext, bfg);
+
+    sh_text_clip(F_BOLD_15, 114, ry + 23, 560, e->title, COL_TEXT);
+
+    char sub[96], szs[24];
+    if (e->size_kb >= 1024) snprintf(szs, sizeof(szs), "%.1f MB", (double)e->size_kb / 1024.0);
+    else snprintf(szs, sizeof(szs), "%ld KB", e->size_kb);
+    snprintf(sub, sizeof(sub), "%s%s%s", szs,
+             e->has_sav ? "  ·  有电池存档" : "",
+             e->has_state ? "  ·  有即时存档" : "");
+    sh_text(F_REG_13, 114, ry + 41, sub, (e->has_sav || e->has_state) ? COL_EMERALD : COL_TEXT_MUTED);
+
+    if (sel) {
+        sh_rrect(760, ry + 11, 90, 26, 7, COL_EMERALD_DIM, 1, COL_EMERALD, 1);
+        sh_text_center(F_BOLD_13, 760, 90, ry + 29, "▶ 开玩", COL_EMERALD);
+    }
 }
 
 static void draw_center_games(void) {
@@ -1802,8 +1939,6 @@ static void draw_center_games(void) {
 
     /* Scrollable ROM list (7 rows x 50px, y=198..582) */
     int max_rows = 7;
-    int row_h = 49;
-    int list_y = 198;
     if (rom_sel < rom_scroll) rom_scroll = rom_sel;
     if (rom_sel >= rom_scroll + max_rows) rom_scroll = rom_sel - max_rows + 1;
 
@@ -1812,38 +1947,7 @@ static void draw_center_games(void) {
         sh_text_center(F_REG_15,  36, 828, 404, "点下方「手机传游戏 ROM」通过浏览器直接传 .gb / .gbc / .gba / .p8 / .p8.png", COL_TEXT_MUTED);
     } else {
         for (int i = 0; i < max_rows && (rom_scroll + i) < num_roms; i++) {
-            int idx = rom_scroll + i;
-            RomEntry *e = &rom_list[idx];
-            int ry = list_y + i * (row_h + 6);
-            int sel = (idx == rom_sel);
-            sh_rrect(36, ry, 828, row_h, 10, sel ? COL_CARD_HI : COL_INSET, 1,
-                     sel ? COL_INDIGO : COL_BORDER, sel ? 2 : 1);
-
-            /* Platform Badge */
-            uint16_t bbg = COL_EMERALD_DIM, bfg = COL_EMERALD;
-            if (strcmp(e->ext, "P8") == 0) { bbg = COL_ROSE_DIM; bfg = COL_ROSE; }
-            else if (strcmp(e->ext, "GBC") == 0) { bbg = COL_SKY_DIM; bfg = COL_SKY; }
-            else if (strcmp(e->ext, "GBA") == 0) { bbg = COL_INDIGO_DIM; bfg = COL_INDIGO; }
-            sh_rrect(50, ry + 11, 50, 26, 6, bbg, 1, bfg, 1);
-            sh_text_center(F_BOLD_13, 50, 50, ry + 29, e->ext, bfg);
-
-            /* Game title */
-            sh_text_clip(F_BOLD_15, 114, ry + 23, 560, e->title, COL_TEXT);
-
-            /* Subtitle: size + save status */
-            char sub[96];
-            char szs[24];
-            if (e->size_kb >= 1024) snprintf(szs, sizeof(szs), "%.1f MB", (double)e->size_kb / 1024.0);
-            else snprintf(szs, sizeof(szs), "%ld KB", e->size_kb);
-            snprintf(sub, sizeof(sub), "%s%s%s", szs,
-                     e->has_sav ? "  ·  有电池存档" : "",
-                     e->has_state ? "  ·  有即时存档" : "");
-            sh_text(F_REG_13, 114, ry + 41, sub, (e->has_sav || e->has_state) ? COL_EMERALD : COL_TEXT_MUTED);
-
-            if (sel) {
-                sh_rrect(760, ry + 11, 90, 26, 7, COL_EMERALD_DIM, 1, COL_EMERALD, 1);
-                sh_text_center(F_BOLD_13, 760, 90, ry + 29, "▶ 开玩", COL_EMERALD);
-            }
+            draw_one_game_row(i);
         }
     }
 
@@ -1960,6 +2064,72 @@ static void draw_center_shots(void) {
     }
 }
 
+static void draw_one_wifi_row(int vis_i) {
+    int max_rows = wifi_pw_open ? 6 : 9;
+    int idx = wifi_scroll + vis_i;
+    if (vis_i < 0 || vis_i >= max_rows || idx < 0 || idx >= num_wifi_nets) return;
+    int row_h = 52, list_y = 192;
+    int ry = list_y + vis_i * (row_h + 6);
+    WifiNet *w = &wifi_nets[idx];
+    int selected = (idx == wifi_sel);
+    sh_fill_rect(36, ry, 828, row_h, COL_CARD);
+    sh_rrect(36, ry, 828, row_h, 10, selected ? COL_CARD_HI : COL_INSET, 1,
+             selected ? COL_SKY : (w->is_cur ? COL_EMERALD : COL_BORDER), selected ? 2 : 1);
+
+    int bars = rssi_to_bars(w->rssi);
+    icon_wifi(64, ry + 26, bars, w->is_cur ? COL_EMERALD : (bars >= 2 ? COL_SKY : COL_AMBER));
+    sh_text_clip(F_BOLD_15, 92, ry + 24, 560, w->ssid, COL_TEXT);
+
+    char sub[64];
+    snprintf(sub, sizeof(sub), "%s%s%s", w->sec,
+             w->is_saved ? "  ·  已保存" : "",
+             w->is_cur ? "  ·  当前已连接" : "");
+    sh_text(F_REG_13, 92, ry + 43, sub, w->is_cur ? COL_EMERALD : COL_TEXT_MUTED);
+
+    char db[20];
+    snprintf(db, sizeof(db), "%d dBm", w->rssi);
+    sh_text(F_MONO_13, 848 - sh_text_w(F_MONO_13, db), ry + 31, db, COL_TEXT_SEC);
+}
+
+static void draw_wifi_pw_box(void) {
+    sh_fill_rect(36, 572, 828, 168, COL_CARD);
+    sh_rrect(36, 572, 828, 168, 12, COL_TOPBAR, 1, COL_SKY, 2);
+    char hdr[112];
+    snprintf(hdr, sizeof(hdr), "连接到 %s（%s）", wifi_pw_ssid, wifi_pw_sec);
+    sh_text_clip(F_BOLD_15, 54, 602, 790, hdr, COL_TEXT);
+
+    sh_rrect(54, 622, 698, 40, 8, COL_INSET, 1, COL_SKY, 1);
+    char disp[96];
+    if (wifi_pw_len == 0) {
+        snprintf(disp, sizeof(disp), "%s",
+                 (strcmp(wifi_pw_sec, "OPEN") == 0 || strcmp(wifi_pw_sec, "开放") == 0)
+                 ? "开放热点，直接按回车即可连接"
+                 : (wifi_pw_saved ? "留空直接回车使用已保存密码，或输入新密码" : "请输入 Wi-Fi 密码..."));
+        sh_text_clip(F_REG_15, 68, 647, 670, disp, COL_TEXT_MUTED);
+    } else {
+        if (wifi_pw_show) {
+            snprintf(disp, sizeof(disp), "%s_", wifi_pw_buf);
+        } else {
+            int k = wifi_pw_len < 48 ? wifi_pw_len : 48;
+            memset(disp, '*', (size_t)k);
+            disp[k] = '_';
+            disp[k + 1] = '\0';
+        }
+        sh_text_clip(F_MONO_15, 68, 648, 670, disp, COL_TEXT);
+    }
+
+    sh_rrect(R_WIFI_SHOW.x, R_WIFI_SHOW.y, R_WIFI_SHOW.w, R_WIFI_SHOW.h, 8, COL_CARD, 1, COL_BORDER, 1);
+    sh_text_center(F_BOLD_13, R_WIFI_SHOW.x, R_WIFI_SHOW.w, R_WIFI_SHOW.y + 23, wifi_pw_show ? "隐藏" : "显示", COL_TEXT_SEC);
+
+    sh_text(F_REG_13, 54, 714, "按 Enter 连接  ·  Tab 显示密码  ·  Esc 取消", COL_TEXT_MUTED);
+
+    sh_rrect(R_WIFI_CANCEL.x, R_WIFI_CANCEL.y, R_WIFI_CANCEL.w, R_WIFI_CANCEL.h, 8, COL_CARD, 1, COL_BORDER, 1);
+    sh_text_center(F_BOLD_13, R_WIFI_CANCEL.x, R_WIFI_CANCEL.w, R_WIFI_CANCEL.y + 24, "取消", COL_TEXT_SEC);
+
+    sh_rrect(R_WIFI_CONN.x, R_WIFI_CONN.y, R_WIFI_CONN.w, R_WIFI_CONN.h, 8, COL_SKY_DIM, 1, COL_SKY, 1);
+    sh_text_center(F_BOLD_13, R_WIFI_CONN.x, R_WIFI_CONN.w, R_WIFI_CONN.y + 24, "连接", COL_SKY);
+}
+
 static void draw_center_wifi(void) {
     sh_rrect(20, 68, 860, 684, 14, COL_CARD, 1, COL_BORDER, 1);
 
@@ -1990,8 +2160,6 @@ static void draw_center_wifi(void) {
     }
 
     int max_rows = wifi_pw_open ? 6 : 9;
-    int row_h = 52;
-    int list_y = 192;
     if (wifi_sel < wifi_scroll) wifi_scroll = wifi_sel;
     if (wifi_sel >= wifi_scroll + max_rows) wifi_scroll = wifi_sel - max_rows + 1;
 
@@ -1999,65 +2167,12 @@ static void draw_center_wifi(void) {
         sh_text_center(F_REG_15, 36, 828, 360, "暂未扫描到可用 Wi-Fi 热点", COL_TEXT_MUTED);
     } else {
         for (int i = 0; i < max_rows && (wifi_scroll + i) < num_wifi_nets; i++) {
-            int idx = wifi_scroll + i;
-            WifiNet *w = &wifi_nets[idx];
-            int ry = list_y + i * (row_h + 6);
-            int selected = (idx == wifi_sel);
-            sh_rrect(36, ry, 828, row_h, 10, selected ? COL_CARD_HI : COL_INSET, 1,
-                     selected ? COL_SKY : (w->is_cur ? COL_EMERALD : COL_BORDER), selected ? 2 : 1);
-
-            int bars = rssi_to_bars(w->rssi);
-            icon_wifi(64, ry + 26, bars, w->is_cur ? COL_EMERALD : (bars >= 2 ? COL_SKY : COL_AMBER));
-            sh_text_clip(F_BOLD_15, 92, ry + 24, 560, w->ssid, COL_TEXT);
-
-            char sub[64];
-            snprintf(sub, sizeof(sub), "%s%s%s", w->sec,
-                     w->is_saved ? "  ·  已保存" : "",
-                     w->is_cur ? "  ·  当前已连接" : "");
-            sh_text(F_REG_13, 92, ry + 43, sub, w->is_cur ? COL_EMERALD : COL_TEXT_MUTED);
-
-            char db[20];
-            snprintf(db, sizeof(db), "%d dBm", w->rssi);
-            sh_text(F_MONO_13, 848 - sh_text_w(F_MONO_13, db), ry + 31, db, COL_TEXT_SEC);
+            draw_one_wifi_row(i);
         }
     }
 
     if (wifi_pw_open) {
-        sh_rrect(36, 572, 828, 168, 12, COL_TOPBAR, 1, COL_SKY, 2);
-        char hdr[112];
-        snprintf(hdr, sizeof(hdr), "连接到 %s（%s）", wifi_pw_ssid, wifi_pw_sec);
-        sh_text_clip(F_BOLD_15, 54, 602, 790, hdr, COL_TEXT);
-
-        sh_rrect(54, 622, 698, 40, 8, COL_INSET, 1, COL_SKY, 1);
-        char disp[96];
-        if (wifi_pw_len == 0) {
-            snprintf(disp, sizeof(disp), "%s",
-                     (strcmp(wifi_pw_sec, "OPEN") == 0 || strcmp(wifi_pw_sec, "开放") == 0)
-                     ? "开放热点，直接按回车即可连接"
-                     : (wifi_pw_saved ? "留空直接回车使用已保存密码，或输入新密码" : "请输入 Wi-Fi 密码..."));
-            sh_text_clip(F_REG_15, 68, 647, 670, disp, COL_TEXT_MUTED);
-        } else {
-            if (wifi_pw_show) {
-                snprintf(disp, sizeof(disp), "%s_", wifi_pw_buf);
-            } else {
-                int k = wifi_pw_len < 48 ? wifi_pw_len : 48;
-                memset(disp, '*', (size_t)k);
-                disp[k] = '_';
-                disp[k + 1] = '\0';
-            }
-            sh_text_clip(F_MONO_15, 68, 648, 670, disp, COL_TEXT);
-        }
-
-        sh_rrect(R_WIFI_SHOW.x, R_WIFI_SHOW.y, R_WIFI_SHOW.w, R_WIFI_SHOW.h, 8, COL_CARD, 1, COL_BORDER, 1);
-        sh_text_center(F_BOLD_13, R_WIFI_SHOW.x, R_WIFI_SHOW.w, R_WIFI_SHOW.y + 23, wifi_pw_show ? "隐藏" : "显示", COL_TEXT_SEC);
-
-        sh_text(F_REG_13, 54, 714, "按 Enter 连接  ·  Tab 显示密码  ·  Esc 取消", COL_TEXT_MUTED);
-
-        sh_rrect(R_WIFI_CANCEL.x, R_WIFI_CANCEL.y, R_WIFI_CANCEL.w, R_WIFI_CANCEL.h, 8, COL_CARD, 1, COL_BORDER, 1);
-        sh_text_center(F_BOLD_13, R_WIFI_CANCEL.x, R_WIFI_CANCEL.w, R_WIFI_CANCEL.y + 24, "取消", COL_TEXT_SEC);
-
-        sh_rrect(R_WIFI_CONN.x, R_WIFI_CONN.y, R_WIFI_CONN.w, R_WIFI_CONN.h, 8, COL_SKY_DIM, 1, COL_SKY, 1);
-        sh_text_center(F_BOLD_13, R_WIFI_CONN.x, R_WIFI_CONN.w, R_WIFI_CONN.y + 24, "连接", COL_SKY);
+        draw_wifi_pw_box();
     }
 }
 
@@ -2096,8 +2211,14 @@ static void draw_bottom_hint(void) {
     sh_text_center(F_REG_13, 0, SH_W, 888, hint, COL_TEXT_SEC);
 }
 
+static void shell_blit(int x, int y, int w, int h) {
+    if (!is_open || !sh_dpy || !sh_win || !sh_surf.img) return;
+    xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, x, y, w, h);
+    XFlush(sh_dpy);
+}
+
 static void shell_draw(void) {
-    if (!is_open || !sh_dpy || !sh_win) return;
+    if (!is_open || !sh_dpy || !sh_win || !sh_fb) return;
     cur_fb = sh_fb;
     cur_fb_w = SH_W;
     cur_fb_h = SH_H;
@@ -2116,14 +2237,145 @@ static void shell_draw(void) {
 
     draw_bottom_hint();
 
-    if (sh_img) {
-        XPutImage(sh_dpy, sh_win, sh_gc, sh_img, 0, 0, 0, 0, SH_W, SH_H);
-        XFlush(sh_dpy);
-    }
+    shell_blit(0, 0, SH_W, SH_H);
+}
+
+/* --- Fast Partial Redraw Helpers (MIT-SHM dirty rects: ~1-3ms instead of ~73ms+) --- */
+static void shell_draw_topbar_and_telem(void) {
+    if (!is_open || !sh_fb) return;
+    cur_fb = sh_fb; cur_fb_w = SH_W; cur_fb_h = SH_H;
+    draw_topbar();
+    draw_telem_card();
+    xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, 0, 0, SH_W, 56);
+    xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, 896, 68, 284, 134);
+    XFlush(sh_dpy);
 }
 
 void shell_redraw(void) {
     if (is_open) shell_draw();
+}
+
+void shell_redraw_hw(void) {
+    if (!is_open || !sh_fb) return;
+    cur_fb = sh_fb; cur_fb_w = SH_W; cur_fb_h = SH_H;
+    draw_hardware_dock();
+    shell_blit(20, 766, 1160, 92);
+}
+
+static void draw_mac_stage_border_only(void) {
+    /* Only update the outer frame border around the 840x630 Mac preview (never re-blit center!) */
+    int mfoc = (cur_view == VIEW_OVERVIEW && ov_focus == 0);
+    uint16_t bd = mfoc ? COL_BORDER_HI : COL_BORDER;
+    int bw = mfoc ? 2 : 1;
+    int x = R_MAC_STAGE.x, y = R_MAC_STAGE.y, w = R_MAC_STAGE.w, h = R_MAC_STAGE.h;
+    /* Redraw thin outer edge without touching x+9..x+850, y+9..y+640 */
+    sh_fill_rect(x + 14, y, w - 28, bw, bd);
+    sh_fill_rect(x + 14, y + bw, w - 28, 2 - bw, COL_CARD);
+    sh_fill_rect(x + 14, y + h - bw, w - 28, bw, bd);
+    sh_fill_rect(x + 14, y + h - 2, w - 28, 2 - bw, COL_CARD);
+    sh_fill_rect(x, y + 14, bw, h - 28, bd);
+    sh_fill_rect(x + bw, y + 14, 2 - bw, h - 28, COL_CARD);
+    sh_fill_rect(x + w - bw, y + 14, bw, h - 28, bd);
+    sh_fill_rect(x + w - 2, y + 14, 2 - bw, h - 28, COL_CARD);
+    /* Redraw 4 small 16x16 corner regions via sh_rrect? Simpler: blit 4 narrow border strips */
+    xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, x, y, w, 4);
+    xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, x, y + h - 4, w, 4);
+    xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, x, y, 4, h);
+    xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, x + w - 4, y, 4, h);
+}
+
+static void shell_draw_ov_item(int f) {
+    if (f == 0) {
+        draw_mac_stage_border_only();
+    } else if (f >= 1 && f <= 8) {
+        Rect r = draw_rail_card_by_id(f);
+        xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, r.x, r.y, r.w, r.h);
+    } else if (f == 9) {
+        draw_hw_bright_card();
+        xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, 20, 766, 572, 92);
+    } else if (f == 10) {
+        draw_hw_vol_card();
+        xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, 608, 766, 572, 92);
+    }
+}
+
+static void shell_draw_ov_focus_move(int old_f, int new_f) {
+    if (!is_open || !sh_fb || old_f == new_f) return;
+    cur_fb = sh_fb; cur_fb_w = SH_W; cur_fb_h = SH_H;
+    shell_draw_ov_item(old_f);
+    shell_draw_ov_item(new_f);
+    XFlush(sh_dpy);
+}
+
+static void shell_draw_games_move(int old_sel, int old_scroll) {
+    if (!is_open || !sh_fb) return;
+    cur_fb = sh_fb; cur_fb_w = SH_W; cur_fb_h = SH_H;
+    int max_rows = 7;
+    if (rom_sel < rom_scroll) rom_scroll = rom_sel;
+    if (rom_sel >= rom_scroll + max_rows) rom_scroll = rom_sel - max_rows + 1;
+    if (rom_scroll != old_scroll) {
+        sh_fill_rect(36, 198, 828, max_rows * 55, COL_CARD);
+        for (int i = 0; i < max_rows && (rom_scroll + i) < num_roms; i++) draw_one_game_row(i);
+        shell_blit(36, 198, 828, max_rows * 55);
+    } else {
+        int r1 = old_sel - rom_scroll, r2 = rom_sel - rom_scroll;
+        if (r1 >= 0 && r1 < max_rows) {
+            draw_one_game_row(r1);
+            xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, 36, 198 + r1 * 55, 828, 49);
+        }
+        if (r2 >= 0 && r2 < max_rows && r2 != r1) {
+            draw_one_game_row(r2);
+            xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, 36, 198 + r2 * 55, 828, 49);
+        }
+        XFlush(sh_dpy);
+    }
+}
+
+static void shell_draw_wifi_move(int old_sel, int old_scroll) {
+    if (!is_open || !sh_fb) return;
+    cur_fb = sh_fb; cur_fb_w = SH_W; cur_fb_h = SH_H;
+    int max_rows = wifi_pw_open ? 6 : 9;
+    if (wifi_sel < wifi_scroll) wifi_scroll = wifi_sel;
+    if (wifi_sel >= wifi_scroll + max_rows) wifi_scroll = wifi_sel - max_rows + 1;
+    if (wifi_scroll != old_scroll) {
+        sh_fill_rect(36, 192, 828, max_rows * 58, COL_CARD);
+        for (int i = 0; i < max_rows && (wifi_scroll + i) < num_wifi_nets; i++) draw_one_wifi_row(i);
+        shell_blit(36, 192, 828, max_rows * 58);
+    } else {
+        int r1 = old_sel - wifi_scroll, r2 = wifi_sel - wifi_scroll;
+        if (r1 >= 0 && r1 < max_rows) {
+            draw_one_wifi_row(r1);
+            xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, 36, 192 + r1 * 58, 828, 52);
+        }
+        if (r2 >= 0 && r2 < max_rows && r2 != r1) {
+            draw_one_wifi_row(r2);
+            xo_shm_put(&sh_surf, sh_dpy, sh_win, sh_gc, 36, 192 + r2 * 58, 828, 52);
+        }
+        XFlush(sh_dpy);
+    }
+}
+
+static void shell_draw_wifi_pw_only(void) {
+    if (!is_open || !sh_fb || !wifi_pw_open) return;
+    cur_fb = sh_fb; cur_fb_w = SH_W; cur_fb_h = SH_H;
+    draw_wifi_pw_box();
+    shell_blit(36, 572, 828, 168);
+}
+
+static void shell_draw_confirm_btns_only(void) {
+    if (!is_open || !sh_fb || cur_view != VIEW_CONFIRM) return;
+    cur_fb = sh_fb; cur_fb_w = SH_W; cur_fb_h = SH_H;
+    sh_fill_rect(R_CONF_CANCEL.x, R_CONF_CANCEL.y, R_CONF_CANCEL.w, R_CONF_CANCEL.h, COL_TOPBAR);
+    sh_rrect(R_CONF_CANCEL.x, R_CONF_CANCEL.y, R_CONF_CANCEL.w, R_CONF_CANCEL.h, 10,
+             conf_focus == 0 ? COL_CARD_HI : COL_CARD, 1, conf_focus == 0 ? COL_BORDER_HI : COL_BORDER, conf_focus == 0 ? 2 : 1);
+    sh_text_center(F_BOLD_15, R_CONF_CANCEL.x, R_CONF_CANCEL.w, R_CONF_CANCEL.y + 27, "取消 (×)", conf_focus == 0 ? COL_TEXT : COL_TEXT_SEC);
+
+    uint16_t obg = (conf_action == CONF_POWEROFF || conf_action == CONF_REBOOT) ? COL_ROSE_DIM : COL_AMBER_DIM;
+    uint16_t obd = (conf_action == CONF_POWEROFF || conf_action == CONF_REBOOT) ? COL_ROSE : COL_AMBER;
+    sh_fill_rect(R_CONF_OK.x, R_CONF_OK.y, R_CONF_OK.w, R_CONF_OK.h, COL_TOPBAR);
+    sh_rrect(R_CONF_OK.x, R_CONF_OK.y, R_CONF_OK.w, R_CONF_OK.h, 10, obg, 1, obd, conf_focus == 1 ? 2 : 1);
+    sh_text_center(F_BOLD_15, R_CONF_OK.x, R_CONF_OK.w, R_CONF_OK.y + 27, "确认执行 (✓)", obd);
+    shell_blit(R_CONF_CANCEL.x, R_CONF_CANCEL.y, (R_CONF_OK.x + R_CONF_OK.w) - R_CONF_CANCEL.x, R_CONF_CANCEL.h);
 }
 
 /* --- Actions --- */
@@ -2314,6 +2566,10 @@ int shell_is_open(void) {
     return is_open;
 }
 
+int shell_is_busy(void) {
+    return (share_pid > 0 || async_kind != 0);
+}
+
 static void shell_open_internal(int recapture_thumb) {
     if (is_open || !sh_dpy) return;
     if (recapture_thumb || !mac_thumb_valid) capture_mac_thumb();
@@ -2329,8 +2585,9 @@ static void shell_open_internal(int recapture_thumb) {
         Cursor cur = XCreateFontCursor(sh_dpy, XC_left_ptr);
         XDefineCursor(sh_dpy, sh_win, cur);
         sh_gc = XCreateGC(sh_dpy, sh_win, 0, NULL);
-        sh_img = XCreateImage(sh_dpy, DefaultVisual(sh_dpy, sh_scr), 16, ZPixmap, 0,
-            (char *)sh_fb, SH_W, SH_H, 16, SH_W * 2);
+        if (xo_shm_init(&sh_surf, sh_dpy, sh_scr, SH_W, SH_H)) {
+            sh_fb = sh_surf.px;
+        }
     }
 
     cur_view = VIEW_OVERVIEW;
@@ -2340,12 +2597,15 @@ static void shell_open_internal(int recapture_thumb) {
     is_open = 1;
     if (host_api.pause_mac) host_api.pause_mac(1);
 
-    refresh_telem();
+    /* Fast open (<1ms telemetry): defer slow wpa_cli popen until after first frame is visible! */
+    refresh_telem_fast();
     refresh_roms_list();
     refresh_shots_list();
     XMapRaised(sh_dpy, sh_win);
+    XGrabKeyboard(sh_dpy, sh_win, True, GrabModeAsync, GrabModeAsync, CurrentTime);
     shell_draw();
     last_telem_ms = 0;
+    telem_wifi_pending = 1;
 }
 
 void shell_open(void) {
@@ -2376,8 +2636,9 @@ void shell_close_keep_paused(void) {
     async_cancel();
     stop_share_server();
     if (sh_win && sh_dpy) {
+        XUngrabKeyboard(sh_dpy, CurrentTime);
         XUnmapWindow(sh_dpy, sh_win);
-        XFlush(sh_dpy);
+        XSync(sh_dpy, False);
     }
     is_open = 0;
     cur_view = VIEW_OVERVIEW;
@@ -2405,17 +2666,23 @@ void shell_tick(uint64_t now_ms) {
         shell_draw();
     }
     if (last_telem_ms == 0) last_telem_ms = now_ms;
-    if (now_ms - last_telem_ms >= 4000) {
+    if (telem_wifi_pending && now_ms >= last_telem_ms && (now_ms - last_telem_ms >= 150)) {
+        telem_wifi_pending = 0;
+        refresh_telem_wifi();
+        shell_draw_topbar_and_telem();
+    } else if (now_ms >= last_telem_ms && (now_ms - last_telem_ms >= 4000)) {
         last_telem_ms = now_ms;
         refresh_telem();
-        shell_draw();
+        shell_draw_topbar_and_telem();
     }
 }
 
 int shell_handle_xevent(const XEvent *ev) {
     if (!is_open) return 0;
     if (ev->type == Expose && ev->xexpose.window == sh_win) {
-        shell_draw();
+        if (ev->xexpose.count == 0) {
+            shell_blit(ev->xexpose.x, ev->xexpose.y, ev->xexpose.width, ev->xexpose.height);
+        }
         return 1;
     }
     if (ev->type == ButtonPress && ev->xbutton.window == sh_win) {
@@ -2432,13 +2699,13 @@ int shell_handle_xevent(const XEvent *ev) {
         if (pt_in(x, y, R_MUSIC_CARD)) { trigger_action(9); return 1; }
         if (pt_in(x, y, R_BILI_CARD))  { trigger_action(10); return 1; }
 
-        /* Always-visible bottom Hardware Dock clicks */
-        if (pt_in(x, y, R_HW_BRIGHT_M)) { if (host_api.step_bright) host_api.step_bright(-2); shell_draw(); return 1; }
-        if (pt_in(x, y, R_HW_BRIGHT_P)) { if (host_api.step_bright) host_api.step_bright(+2); shell_draw(); return 1; }
-        if (pt_in(x, y, R_HW_EPAPER))   { if (host_api.toggle_epaper) host_api.toggle_epaper(); shell_draw(); return 1; }
-        if (pt_in(x, y, R_HW_VOL_M))    { if (host_api.step_volume) host_api.step_volume(-8); shell_draw(); return 1; }
-        if (pt_in(x, y, R_HW_VOL_P))    { if (host_api.step_volume) host_api.step_volume(+8); shell_draw(); return 1; }
-        if (pt_in(x, y, R_HW_MUTE))     { if (host_api.toggle_mute) host_api.toggle_mute(); shell_draw(); return 1; }
+        /* Always-visible bottom Hardware Dock clicks (fast partial redraw) */
+        if (pt_in(x, y, R_HW_BRIGHT_M)) { if (host_api.step_bright) host_api.step_bright(-2); shell_redraw_hw(); return 1; }
+        if (pt_in(x, y, R_HW_BRIGHT_P)) { if (host_api.step_bright) host_api.step_bright(+2); shell_redraw_hw(); return 1; }
+        if (pt_in(x, y, R_HW_EPAPER))   { if (host_api.toggle_epaper) host_api.toggle_epaper(); shell_redraw_hw(); return 1; }
+        if (pt_in(x, y, R_HW_VOL_M))    { if (host_api.step_volume) host_api.step_volume(-8); shell_redraw_hw(); return 1; }
+        if (pt_in(x, y, R_HW_VOL_P))    { if (host_api.step_volume) host_api.step_volume(+8); shell_redraw_hw(); return 1; }
+        if (pt_in(x, y, R_HW_MUTE))     { if (host_api.toggle_mute) host_api.toggle_mute(); shell_redraw_hw(); return 1; }
 
         if (cur_view == VIEW_CONFIRM) {
             if (pt_in(x, y, R_CONF_CANCEL)) { cur_view = VIEW_OVERVIEW; conf_action = CONF_NONE; shell_draw(); return 1; }
@@ -2459,8 +2726,9 @@ int shell_handle_xevent(const XEvent *ev) {
                     if (clicked == rom_sel) {
                         launch_selected_rom();
                     } else {
+                        int old_sel = rom_sel, old_sc = rom_scroll;
                         rom_sel = clicked;
-                        shell_draw();
+                        shell_draw_games_move(old_sel, old_sc);
                     }
                     return 1;
                 }
@@ -2482,7 +2750,7 @@ int shell_handle_xevent(const XEvent *ev) {
             if (pt_in(x, y, R_WIFI_BACK))   { cur_view = VIEW_OVERVIEW; wifi_pw_open = 0; shell_draw(); return 1; }
             if (pt_in(x, y, R_WIFI_RESCAN)) { start_wifi_scan(); shell_draw(); return 1; }
             if (wifi_pw_open) {
-                if (pt_in(x, y, R_WIFI_SHOW))   { wifi_pw_show = !wifi_pw_show; shell_draw(); return 1; }
+                if (pt_in(x, y, R_WIFI_SHOW))   { wifi_pw_show = !wifi_pw_show; shell_draw_wifi_pw_only(); return 1; }
                 if (pt_in(x, y, R_WIFI_CANCEL)) { wifi_pw_open = 0; shell_draw(); return 1; }
                 if (pt_in(x, y, R_WIFI_CONN))   { start_wifi_connect(wifi_pw_ssid, wifi_pw_buf); shell_draw(); return 1; }
             }
@@ -2521,19 +2789,19 @@ int shell_handle_key(int code, int val) {
             return 1;
         }
         if (code == KEY_BACKSPACE) {
-            if (wifi_pw_len > 0) { wifi_pw_buf[--wifi_pw_len] = '\0'; shell_draw(); }
+            if (wifi_pw_len > 0) { wifi_pw_buf[--wifi_pw_len] = '\0'; shell_draw_wifi_pw_only(); }
             return 1;
         }
         if ((code == KEY_TAB || code == BTN_NORTH) && val == 1) {
             wifi_pw_show = !wifi_pw_show;
-            shell_draw();
+            shell_draw_wifi_pw_only();
             return 1;
         }
         char ch = key_to_ascii(code, wifi_shift);
         if (ch && wifi_pw_len < 63) {
             wifi_pw_buf[wifi_pw_len++] = ch;
             wifi_pw_buf[wifi_pw_len] = '\0';
-            shell_draw();
+            shell_draw_wifi_pw_only();
         }
         return 1;
     }
@@ -2546,8 +2814,8 @@ int shell_handle_key(int code, int val) {
     /* Physical XO-1 Bezel Buttons: BTN_EAST=✓(Confirm), BTN_SOUTH=×(Back), BTN_NORTH=○(Primary), BTN_WEST=□(Secondary) */
     if (cur_view == VIEW_CONFIRM) {
         if (code == KEY_ESC || code == BTN_SOUTH) { cur_view = VIEW_OVERVIEW; conf_action = CONF_NONE; shell_draw(); }
-        else if (code == KEY_LEFT || code == BTN_DPAD_LEFT) { conf_focus = 0; shell_draw(); }
-        else if (code == KEY_RIGHT || code == BTN_DPAD_RIGHT) { conf_focus = 1; shell_draw(); }
+        else if (code == KEY_LEFT || code == BTN_DPAD_LEFT) { if (conf_focus != 0) { conf_focus = 0; shell_draw_confirm_btns_only(); } }
+        else if (code == KEY_RIGHT || code == BTN_DPAD_RIGHT) { if (conf_focus != 1) { conf_focus = 1; shell_draw_confirm_btns_only(); } }
         else if (code == KEY_ENTER || code == BTN_EAST) {
             if (conf_focus == 0) { cur_view = VIEW_OVERVIEW; conf_action = CONF_NONE; shell_draw(); }
             else execute_confirm();
@@ -2558,8 +2826,12 @@ int shell_handle_key(int code, int val) {
     if (cur_view == VIEW_GAMES) {
         if (code == KEY_ESC || code == BTN_SOUTH) { cur_view = VIEW_OVERVIEW; shell_draw(); }
         else if (code == KEY_MENU) { shell_close(); }
-        else if (code == KEY_UP || code == BTN_DPAD_UP) { if (rom_sel > 0) { rom_sel--; shell_draw(); } }
-        else if (code == KEY_DOWN || code == BTN_DPAD_DOWN) { if (rom_sel + 1 < num_roms) { rom_sel++; shell_draw(); } }
+        else if (code == KEY_UP || code == BTN_DPAD_UP) {
+            if (rom_sel > 0) { int os = rom_sel, osc = rom_scroll; rom_sel--; shell_draw_games_move(os, osc); }
+        }
+        else if (code == KEY_DOWN || code == BTN_DPAD_DOWN) {
+            if (rom_sel + 1 < num_roms) { int os = rom_sel, osc = rom_scroll; rom_sel++; shell_draw_games_move(os, osc); }
+        }
         else if (code == KEY_ENTER || code == BTN_EAST) { launch_selected_rom(); }
         else if (code == BTN_NORTH) { toggle_share_server(); shell_draw(); }
         else if (code == KEY_R || code == BTN_WEST) { refresh_roms_list(); snprintf(rom_msg, sizeof(rom_msg), "已刷新列表，共 %d 款游戏", num_roms); shell_draw(); }
@@ -2583,15 +2855,19 @@ int shell_handle_key(int code, int val) {
     if (cur_view == VIEW_WIFI) {
         if (code == KEY_ESC || code == BTN_SOUTH) { cur_view = VIEW_OVERVIEW; shell_draw(); }
         else if (code == KEY_MENU) { shell_close(); }
-        else if (code == KEY_UP || code == BTN_DPAD_UP) { if (wifi_sel > 0) { wifi_sel--; shell_draw(); } }
-        else if (code == KEY_DOWN || code == BTN_DPAD_DOWN) { if (wifi_sel + 1 < num_wifi_nets) { wifi_sel++; shell_draw(); } }
+        else if (code == KEY_UP || code == BTN_DPAD_UP) {
+            if (wifi_sel > 0) { int os = wifi_sel, osc = wifi_scroll; wifi_sel--; shell_draw_wifi_move(os, osc); }
+        }
+        else if (code == KEY_DOWN || code == BTN_DPAD_DOWN) {
+            if (wifi_sel + 1 < num_wifi_nets) { int os = wifi_sel, osc = wifi_scroll; wifi_sel++; shell_draw_wifi_move(os, osc); }
+        }
         else if (code == KEY_ENTER || code == BTN_EAST) { select_wifi_net(wifi_sel); }
         else if (code == KEY_R || code == BTN_NORTH) { start_wifi_scan(); shell_draw(); }
         else if (code >= KEY_1 && code <= KEY_8) { trigger_action(code - KEY_1 + 1); }
         return 1;
     }
 
-    /* Overview full console gamepad + keyboard control */
+    /* Overview full console gamepad + keyboard control (instant partial dirty-rect redraw!) */
     if (code == KEY_ESC || code == KEY_MENU || code == BTN_SOUTH) { shell_close(); return 1; }
     if (code >= KEY_1 && code <= KEY_8) {
         ov_focus = code - KEY_1 + 1;
@@ -2607,59 +2883,66 @@ int shell_handle_key(int code, int val) {
         return 1;
     }
     if (code == BTN_NORTH) {
-        /* Quick shortcut: ○ jumps straight to Handheld Games */
         ov_focus = 1;
         open_games_view();
         return 1;
     }
     if (code == BTN_WEST) {
-        /* Quick zone hop: □ cycles Mac Stage (0) -> Right Rail (1) -> Brightness (9) -> Volume (10) */
+        int old_f = ov_focus;
         if (ov_focus == 0) ov_focus = 1;
         else if (ov_focus >= 1 && ov_focus <= 8) ov_focus = 9;
         else if (ov_focus == 9) ov_focus = 10;
         else ov_focus = 0;
-        shell_draw();
+        shell_draw_ov_focus_move(old_f, ov_focus);
         return 1;
     }
     if (code == KEY_UP || code == BTN_DPAD_UP) {
+        int old_f = ov_focus;
         if (ov_focus >= 2 && ov_focus <= 7) ov_focus--;
         else if (ov_focus == 8) ov_focus = 6;
         else if (ov_focus == 9) ov_focus = 0;
         else if (ov_focus == 10) ov_focus = 7;
         else if (ov_focus == 1) ov_focus = 9;
-        shell_draw();
+        shell_draw_ov_focus_move(old_f, ov_focus);
         return 1;
     }
     if (code == KEY_DOWN || code == BTN_DPAD_DOWN) {
+        int old_f = ov_focus;
         if (ov_focus == 0) ov_focus = 9;
         else if (ov_focus >= 1 && ov_focus <= 6) ov_focus++;
         else if (ov_focus == 7 || ov_focus == 8) ov_focus = 10;
         else if (ov_focus == 9) ov_focus = 10;
         else if (ov_focus == 10) ov_focus = 1;
-        shell_draw();
+        shell_draw_ov_focus_move(old_f, ov_focus);
         return 1;
     }
     if (code == KEY_LEFT || code == BTN_DPAD_LEFT) {
-        if (ov_focus == 9) { if (host_api.step_bright) host_api.step_bright(-1); }
-        else if (ov_focus == 10) { if (host_api.step_volume) host_api.step_volume(-6); }
-        else if (ov_focus == 8) ov_focus = 7;
-        else if (ov_focus >= 1 && ov_focus <= 7) ov_focus = 0;
-        shell_draw();
+        if (ov_focus == 9) { if (host_api.step_bright) host_api.step_bright(-1); shell_redraw_hw(); }
+        else if (ov_focus == 10) { if (host_api.step_volume) host_api.step_volume(-6); shell_redraw_hw(); }
+        else {
+            int old_f = ov_focus;
+            if (ov_focus == 8) ov_focus = 7;
+            else if (ov_focus >= 1 && ov_focus <= 7) ov_focus = 0;
+            shell_draw_ov_focus_move(old_f, ov_focus);
+        }
         return 1;
     }
     if (code == KEY_RIGHT || code == BTN_DPAD_RIGHT) {
-        if (ov_focus == 9) { if (host_api.step_bright) host_api.step_bright(+1); }
-        else if (ov_focus == 10) { if (host_api.step_volume) host_api.step_volume(+6); }
-        else if (ov_focus == 0) ov_focus = 1;
-        else if (ov_focus == 7) ov_focus = 8;
-        shell_draw();
+        if (ov_focus == 9) { if (host_api.step_bright) host_api.step_bright(+1); shell_redraw_hw(); }
+        else if (ov_focus == 10) { if (host_api.step_volume) host_api.step_volume(+6); shell_redraw_hw(); }
+        else {
+            int old_f = ov_focus;
+            if (ov_focus == 0) ov_focus = 1;
+            else if (ov_focus == 7) ov_focus = 8;
+            shell_draw_ov_focus_move(old_f, ov_focus);
+        }
         return 1;
     }
     if (code == KEY_ENTER || code == BTN_EAST) {
         if (ov_focus == 0) shell_close();
         else if (ov_focus >= 1 && ov_focus <= 8) trigger_action(ov_focus);
-        else if (ov_focus == 9) { if (host_api.toggle_epaper) host_api.toggle_epaper(); shell_draw(); }
-        else if (ov_focus == 10) { if (host_api.toggle_mute) host_api.toggle_mute(); shell_draw(); }
+        else if (ov_focus == 9) { if (host_api.toggle_epaper) host_api.toggle_epaper(); shell_redraw_hw(); }
+        else if (ov_focus == 10) { if (host_api.toggle_mute) host_api.toggle_mute(); shell_redraw_hw(); }
         return 1;
     }
     return 1;

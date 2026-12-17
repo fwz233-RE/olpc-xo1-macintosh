@@ -187,10 +187,10 @@ static void process_mac1984(const int16_t *in_pcm, size_t in_n, uint32_t in_sr,
     bq_highpass(&hi_det, fs, 2600.0f, 0.707f);
     bq_highpass(&dry_hp, fs, 1100.0f, 0.707f);
 
-    /* Authentic 1984 Macintosh 128K 2-inch internal speaker EQ */
-    bq_highpass(&spk_hp, fs, 210.0f, 0.75f);
-    bq_peak(&spk_pk, fs, 1550.0f, 1.3f, 3.5f);
-    bq_lowpass(&spk_lp, fs, 4500.0f, 0.8f);
+    /* Balanced 1984 Macintosh 2-inch internal speaker EQ (distinct retro timbre, clear Chinese & English) */
+    bq_highpass(&spk_hp, fs, 195.0f, 0.74f);
+    bq_peak(&spk_pk, fs, 1550.0f, 1.2f, 2.8f);
+    bq_lowpass(&spk_lp, fs, 4800.0f, 0.78f);
 
     float atk = 1.0f - expf(-1.0f / (0.0055f * fs));
     float rel = 1.0f - expf(-1.0f / (0.020f * fs));
@@ -256,7 +256,9 @@ static void process_mac1984(const int16_t *in_pcm, size_t in_n, uint32_t in_sr,
         }
 
         float dry_hi = bq_step(&dry_hp, s);
-        float mix = voc * 5.2f + dry_hi * 0.24f;
+        /* Medium-rich 1984 MacinTalk blend: ~48% natural speech (preserves Chinese tones)
+         * + ~52% robotic vocoder sheen for unmistakable 1984 Macintosh voice flavor */
+        float mix = s * 0.48f + voc * 2.75f + dry_hi * 0.16f;
 
         mix = bq_step(&spk_hp, mix);
         mix = bq_step(&spk_pk, mix);
@@ -274,22 +276,24 @@ static void process_mac1984(const int16_t *in_pcm, size_t in_n, uint32_t in_sr,
     int16_t *out = (int16_t *)malloc(out_len * sizeof(int16_t));
     if (!out) { free(x); free(y); *out_pcm = NULL; *out_n = 0; return; }
 
+    int16_t prev_smp = 0;
     for (size_t i = 0; i < n; i++) {
         float v = y[i] * norm;
-        v = tanhf(v * 1.15f) * 0.92f;
-        /* 8-bit Macintosh DAC quantization (~256 levels) with subtle TPDF dither */
+        v = tanhf(v * 1.10f) * 0.93f;
+        /* Classic ~9-bit Macintosh DAC quantization (~440 levels) with light TPDF dither */
         rng = rng * 1664525u + 1013904223u;
         float d1 = ((float)(rng >> 16) / 65536.0f) - 0.5f;
         rng = rng * 1664525u + 1013904223u;
         float d2 = ((float)(rng >> 16) / 65536.0f) - 0.5f;
-        float q8 = floorf((v * 124.0f) + 0.5f + (d1 + d2) * 0.35f) / 124.0f;
-        if (q8 > 0.98f) q8 = 0.98f;
-        if (q8 < -0.98f) q8 = -0.98f;
-        int16_t smp = (int16_t)(q8 * 32000.0f);
-        /* Zero-order hold back to original sample rate (authentic 1984 Mac 11kHz DAC stairstep + 24kHz standard WAV) */
+        float q9 = floorf((v * 220.0f) + 0.5f + (d1 + d2) * 0.30f) / 220.0f;
+        if (q9 > 0.98f) q9 = 0.98f;
+        if (q9 < -0.98f) q9 = -0.98f;
+        int16_t smp = (int16_t)(q9 * 32000.0f);
+        /* Mild stairstep 24kHz upsample: subtle 1984 11kHz Mac DAC sheen without harsh aliasing */
         if (decim == 2) {
-            out[i * 2] = smp;
+            out[i * 2] = (i == 0) ? smp : (int16_t)(((int32_t)prev_smp + 3 * (int32_t)smp) >> 2);
             out[i * 2 + 1] = smp;
+            prev_smp = smp;
         } else {
             out[i] = smp;
         }

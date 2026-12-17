@@ -39,7 +39,7 @@ MAX_HISTORY = 16
 
 SYSTEM_PROMPT = """You are the built-in Macintosh Assistant running inside a 1984 Apple Macintosh Plus.
 Style & Language (IMPORTANT):
-- ALWAYS reply in crisp, natural, concise English (pure ASCII punctuation, like a classic 1984 Macintosh). Even if the user speaks another language, understand them fully and reply in warm, witty 1984 Macintosh English.
+- Reply naturally in the same language the user uses (concise Chinese if the user speaks Chinese, concise English if the user speaks English), keeping the warm, witty 1984 Macintosh personality.
 - Keep answers compact and easy to read in a 1-bit classic window and pleasant to speak aloud (usually 1 to 4 short sentences unless asked for detail). Do not use Markdown tables, bold asterisks, or bullet clutter.
 - When the user asks about live information, news, weather, dates, versions, prices, or facts you should verify, call `web_search` to fetch live results from DeepSeek Search first.
 
@@ -249,8 +249,9 @@ MAC_TOOLS = [
 
 
 def emit(obj):
-    sys.stdout.write(json.dumps(obj, ensure_ascii=True) + "\n")
-    sys.stdout.flush()
+    data = (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8", errors="replace")
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
 
 
 def load_config():

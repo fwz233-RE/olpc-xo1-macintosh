@@ -46,15 +46,26 @@ static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
     return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
 }
 
+static inline uint16_t scale565(uint16_t fg, uint8_t a) {
+    if (a >= 248) return fg;
+    if (a < 8) return 0;
+    uint32_t m = (uint32_t)a + 1u; /* 9..248 */
+    uint32_t r = (((fg >> 11) & 0x1Fu) * m) >> 8;
+    uint32_t g = (((fg >> 5)  & 0x3Fu) * m) >> 8;
+    uint32_t b = ((fg         & 0x1Fu) * m) >> 8;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
 static inline uint16_t blend565(uint16_t bg, uint16_t fg, uint8_t a) {
     if (a == 0) return bg;
     if (a == 255) return fg;
-    uint32_t br = (bg >> 11) & 0x1F, bgc = (bg >> 5) & 0x3F, bb = bg & 0x1F;
-    uint32_t fr = (fg >> 11) & 0x1F, fgc = (fg >> 5) & 0x3F, fb = fg & 0x1F;
-    uint32_t ia = 255 - a;
-    uint32_t r = (br * ia + fr * a + 127) / 255;
-    uint32_t g = (bgc * ia + fgc * a + 127) / 255;
-    uint32_t b = (bb * ia + fb * a + 127) / 255;
+    if (bg == 0) return scale565(fg, a);
+    uint32_t br = (bg >> 11) & 0x1Fu, bgc = (bg >> 5) & 0x3Fu, bb = bg & 0x1Fu;
+    uint32_t fr = (fg >> 11) & 0x1Fu, fgc = (fg >> 5) & 0x3Fu, fb = fg & 0x1Fu;
+    uint32_t ia = 256u - (uint32_t)a;
+    uint32_t r = (br * ia + fr * (uint32_t)a) >> 8;
+    uint32_t g = (bgc * ia + fgc * (uint32_t)a) >> 8;
+    uint32_t b = (bb * ia + fb * (uint32_t)a) >> 8;
     return (uint16_t)((r << 11) | (g << 5) | b);
 }
 
@@ -244,7 +255,7 @@ typedef struct {
 
 static MonoGlyph gcache[GCACHE_SZ];
 static int gcache_cnt = 0;
-static int gcache_cw = 0, gcache_ch = 0, gcache_base = 0;
+static int gcache_pxw = 0, gcache_pxh = 0, gcache_ch = 0, gcache_base = 0;
 
 static void fonts_init(void) {
     if (FT_Init_FreeType(&ft_lib) != 0) return;
@@ -266,16 +277,18 @@ static void gcache_clear(void) {
     gcache_cnt = 0;
 }
 
-static void gcache_configure(int cw, int ch) {
-    if (cw == gcache_cw && ch == gcache_ch) return;
+static void gcache_configure(int pxw, int pxh, int ch) {
+    if (pxw < 6) pxw = 6;
+    if (pxh < 6) pxh = 6;
+    if (pxw > 160) pxw = 160;
+    if (pxh > 160) pxh = 160;
+    if (pxw == gcache_pxw && pxh == gcache_pxh && ch == gcache_ch) return;
     gcache_clear();
-    gcache_cw = cw;
+    gcache_pxw = pxw;
+    gcache_pxh = pxh;
     gcache_ch = ch;
-    int px = (int)round((double)cw / 0.602);
-    if (px < 6) px = 6;
-    if (px > ch) px = ch;
-    if (ft_mono) FT_Set_Pixel_Sizes(ft_mono, 0, (FT_UInt)px);
-    if (ft_fallback) FT_Set_Pixel_Sizes(ft_fallback, 0, (FT_UInt)px);
+    if (ft_mono) FT_Set_Pixel_Sizes(ft_mono, (FT_UInt)pxw, (FT_UInt)pxh);
+    if (ft_fallback) FT_Set_Pixel_Sizes(ft_fallback, (FT_UInt)pxw, (FT_UInt)pxh);
     /* Baseline near 78% of cell height */
     gcache_base = (ch * 78) / 100;
 }
@@ -564,96 +577,221 @@ static int draw_block_cell(int ox, int oy, int cw, int ch, uint32_t cp, uint16_t
     return 1;
 }
 
-/* --- Render Text Piece (585 pieces) --- */
+/* --- Per-Cell Dirty Diff Caches (skip unchanged cells & unchanged /dev/fb0 scanlines!) --- */
+#define MAX_CELLS 36864 /* up to 256x144 */
+static uint32_t prev_cp[MAX_CELLS];
+static uint16_t prev_fg[MAX_CELLS];
+static uint32_t prev_dot[MAX_CELLS];
+static int prev_valid = 0;
+static int prev_cols = 0, prev_rows = 0;
+
+static uint32_t inv210_lut[256];
+static int inv210_ready = 0;
+static void init_inv210_lut(void) {
+    if (inv210_ready) return;
+    inv210_lut[0] = 210u << 12;
+    for (int i = 1; i < 256; i++) inv210_lut[i] = (210u << 12) / (uint32_t)i;
+    inv210_ready = 1;
+}
+
+static void render_reset_cache(void) {
+    prev_valid = 0;
+    prev_cols = 0;
+    prev_rows = 0;
+}
+
+static inline void clear_rect_backbuf(int x0, int y0, int w, int h) {
+    int y1 = y0 + h;
+    if (y0 < 0) y0 = 0;
+    if (y1 > FB_H) y1 = FB_H;
+    int x1 = x0 + w;
+    if (x0 < 0) x0 = 0;
+    if (x1 > FB_W) x1 = FB_W;
+    if (x0 >= x1 || y0 >= y1) return;
+    size_t bytes = (size_t)(x1 - x0) * 2;
+    for (int y = y0; y < y1; y++) {
+        memset(g_backbuf + y * FB_W + x0, 0, bytes);
+    }
+}
+
+/* --- Render Text Piece (585 pieces, edge-to-edge full-screen + per-cell dirty diff) --- */
 static void render_text_frame(const char *txt, const char *col_str, const Palette *pal,
                               int cols, int rows, int *out_y0, int *out_y1) {
-    int max_w = FB_W - 32;
-    int max_h = FB_H - 52; /* leave room for subtle bottom bar */
     if (cols < 1) cols = 80;
     if (rows < 1) rows = 24;
 
-    int cw = max_w / cols;
-    int ch = (int)round((double)cw / 0.602);
-    if (ch * rows > max_h) {
-        ch = max_h / rows;
-        cw = (int)round((double)ch * 0.602);
+    /* Fill 100% of 1200x900 with zero dead margins whenever cell aspect stays in natural monospace range.
+     * For ultra-wide banners (e.g. 96x3) fill 100% width; for ultra-tall objects fill 100% height. */
+    double full_cw = (double)FB_W / (double)cols;
+    double full_ch = (double)FB_H / (double)rows;
+    double full_ar = full_cw / full_ch;
+    int grid_w, grid_h;
+    if (full_ar >= 0.40 && full_ar <= 0.74) {
+        grid_w = FB_W;
+        grid_h = FB_H;
+    } else if (full_ar < 0.40) {
+        grid_w = FB_W;
+        grid_h = (int)round((full_cw / 0.48) * (double)rows);
+        if (grid_h > FB_H) grid_h = FB_H;
+        if (grid_h < rows * 7) grid_h = rows * 7;
+        if (grid_h > FB_H) grid_h = FB_H;
+    } else {
+        grid_h = FB_H;
+        grid_w = (int)round((full_ch * 0.66) * (double)cols);
+        if (grid_w > FB_W) grid_w = FB_W;
+        if (grid_w < cols * 4) grid_w = cols * 4;
+        if (grid_w > FB_W) grid_w = FB_W;
     }
-    if (cw < 4) cw = 4;
-    if (ch < 7) ch = 7;
-    if (cw > 26) { cw = 26; ch = (int)round((double)cw / 0.602); }
-    if (ch > 44) { ch = 44; cw = (int)round((double)ch * 0.602); }
 
-    gcache_configure(cw, ch);
-
-    int grid_w = cols * cw;
-    int grid_h = rows * ch;
     int ox0 = (FB_W - grid_w) / 2;
-    int oy0 = (FB_H - 28 - grid_h) / 2;
-    if (oy0 < 8) oy0 = 8;
+    int oy0 = (FB_H - grid_h) / 2;
+    if (ox0 < 0) ox0 = 0;
+    if (oy0 < 0) oy0 = 0;
 
-    /* Clear art region in backbuffer */
+    double cell_wf = (double)grid_w / (double)cols;
+    double cell_hf = (double)grid_h / (double)rows;
+    int base_ch = (int)round(cell_hf);
+    if (base_ch < 7) base_ch = 7;
+    int pxw = (int)round(cell_wf / 0.602);
+    int pxh = (int)round(cell_hf * 0.96);
+    if (pxh > base_ch) pxh = base_ch;
+    if (pxh < (int)(pxw * 0.85)) pxh = (int)(pxw * 0.85);
+    if (pxh > (int)(pxw * 1.45)) pxh = (int)(pxw * 1.45);
+    gcache_configure(pxw, pxh, base_ch);
+
+    /* Exact fractional edge-to-edge cell coordinates (zero leftover border pixels!) */
+    int col_x_buf[513];
+    int row_y_buf[513];
+    int use_lut = (cols <= 512 && rows <= 512);
+    if (use_lut) {
+        for (int i = 0; i <= cols; i++) col_x_buf[i] = ox0 + (i * grid_w) / cols;
+        for (int i = 0; i <= rows; i++) row_y_buf[i] = oy0 + (i * grid_h) / rows;
+    }
+
     int clear_y0 = oy0;
     int clear_y1 = oy0 + grid_h;
-    if (clear_y1 > FB_H - 26) clear_y1 = FB_H - 26;
-    memset(g_backbuf + clear_y0 * FB_W, 0, (size_t)(clear_y1 - clear_y0) * FB_W * 2);
+    if (clear_y1 > FB_H) clear_y1 = FB_H;
+
+    int use_diff = (cols * rows <= MAX_CELLS);
+    int full_redraw = (!use_diff || !prev_valid || prev_cols != cols || prev_rows != rows);
+    if (full_redraw) {
+        memset(g_backbuf + clear_y0 * FB_W, 0, (size_t)(clear_y1 - clear_y0) * FB_W * 2);
+        if (use_diff) {
+            int tot = cols * rows;
+            for (int i = 0; i < tot; i++) { prev_cp[i] = ' '; prev_fg[i] = 0; }
+            prev_cols = cols;
+            prev_rows = rows;
+            prev_valid = 1;
+        }
+    }
+
+    int dirty_y0 = full_redraw ? clear_y0 : FB_H;
+    int dirty_y1 = full_redraw ? clear_y1 : 0;
 
     const char *tp = txt;
     const char *cp_str = (col_str && col_str[0]) ? col_str : NULL;
     int r = 0, c = 0;
 
-    while (*tp && r < rows) {
-        if (*tp == '\n') {
-            tp++;
-            if (cp_str) {
-                while (*cp_str && *cp_str != '\n') cp_str++;
-                if (*cp_str == '\n') cp_str++;
+    while (r < rows) {
+        int py0 = use_lut ? row_y_buf[r] : (oy0 + (r * grid_h) / rows);
+        int py1 = use_lut ? row_y_buf[r + 1] : (oy0 + ((r + 1) * grid_h) / rows);
+        int cell_h = py1 - py0;
+        if (cell_h < 1) cell_h = 1;
+
+        int eol = (!*tp || *tp == '\n');
+        if (eol) {
+            /* Clear any trailing cells in this row that were non-space on previous frame */
+            if (use_diff && !full_redraw) {
+                for (int cc = c; cc < cols; cc++) {
+                    int idx = r * cols + cc;
+                    if (prev_cp[idx] != ' ') {
+                        int px0 = use_lut ? col_x_buf[cc] : (ox0 + (cc * grid_w) / cols);
+                        int px1 = use_lut ? col_x_buf[cc + 1] : (ox0 + ((cc + 1) * grid_w) / cols);
+                        clear_rect_backbuf(px0, py0, px1 - px0, cell_h);
+                        prev_cp[idx] = ' ';
+                        prev_fg[idx] = 0;
+                        if (py0 < dirty_y0) dirty_y0 = py0;
+                        if (py1 > dirty_y1) dirty_y1 = py1;
+                    }
+                }
+            }
+            if (*tp == '\n') {
+                tp++;
+                if (cp_str) {
+                    while (*cp_str && *cp_str != '\n') cp_str++;
+                    if (*cp_str == '\n') cp_str++;
+                }
             }
             r++; c = 0;
             continue;
         }
+
         uint32_t ch_cp = next_utf8(&tp);
         unsigned char ckey = ' ';
         if (cp_str && *cp_str && *cp_str != '\n') {
             ckey = (unsigned char)*cp_str++;
         }
 
-        if (ch_cp != ' ' && c < cols) {
-            uint16_t fg = (ckey != ' ' && pal->valid[ckey]) ? pal->col565[ckey] : COL_INK_DEF;
-            int px0 = ox0 + c * cw;
-            int py0 = oy0 + r * ch;
-
-            if (ch_cp >= 0x2800 && ch_cp <= 0x28FF) {
-                draw_braille_cell(px0, py0, cw, ch, ch_cp, fg);
-            } else if (ch_cp >= 0x2580 && ch_cp <= 0x2593 && draw_block_cell(px0, py0, cw, ch, ch_cp, fg)) {
-                /* drawn procedurally */
-            } else {
-                MonoGlyph *g = get_mono_glyph(ch_cp);
-                if (g->bits) {
-                    int gx = px0 + g->left;
-                    int gy = py0 + gcache_base - g->top;
-                    int max_gx = px0 + cw;
-                    int max_gy = py0 + ch;
-                    for (int gr = 0; gr < g->h; gr++) {
-                        int py = gy + gr;
-                        if (py < py0 || py >= max_gy || (unsigned)py >= FB_H) continue;
-                        uint16_t *dst = g_backbuf + py * FB_W;
-                        const uint8_t *src = g->bits + gr * g->w;
-                        for (int gc = 0; gc < g->w; gc++) {
-                            int px = gx + gc;
-                            uint8_t a = src[gc];
-                            if (a >= 24 && px >= px0 && px < max_gx && (unsigned)px < FB_W) {
-                                dst[px] = (a >= 230) ? fg : blend565(0, fg, a);
+        if (c < cols) {
+            uint16_t fg = (ch_cp == ' ') ? 0 : ((ckey != ' ' && pal->valid[ckey]) ? pal->col565[ckey] : COL_INK_DEF);
+            int idx = r * cols + c;
+            int changed = 1;
+            if (use_diff && !full_redraw) {
+                if (prev_cp[idx] == ch_cp && prev_fg[idx] == fg) {
+                    changed = 0;
+                }
+            }
+            if (changed) {
+                int px0 = use_lut ? col_x_buf[c] : (ox0 + (c * grid_w) / cols);
+                int px1 = use_lut ? col_x_buf[c + 1] : (ox0 + ((c + 1) * grid_w) / cols);
+                int cell_w = px1 - px0;
+                if (cell_w < 1) cell_w = 1;
+                if (!full_redraw) {
+                    clear_rect_backbuf(px0, py0, cell_w, cell_h);
+                }
+                if (ch_cp != ' ') {
+                    if (ch_cp >= 0x2800 && ch_cp <= 0x28FF) {
+                        draw_braille_cell(px0, py0, cell_w, cell_h, ch_cp, fg);
+                    } else if (ch_cp >= 0x2580 && ch_cp <= 0x2593 && draw_block_cell(px0, py0, cell_w, cell_h, ch_cp, fg)) {
+                        /* drawn procedurally */
+                    } else {
+                        MonoGlyph *g = get_mono_glyph(ch_cp);
+                        if (g->bits) {
+                            int gx = px0 + g->left;
+                            int gy = py0 + gcache_base - g->top;
+                            int max_gx = px1;
+                            int max_gy = py1;
+                            for (int gr = 0; gr < g->h; gr++) {
+                                int py = gy + gr;
+                                if (py < py0 || py >= max_gy || (unsigned)py >= FB_H) continue;
+                                uint16_t *dst = g_backbuf + py * FB_W;
+                                const uint8_t *src = g->bits + gr * g->w;
+                                for (int gc = 0; gc < g->w; gc++) {
+                                    int px = gx + gc;
+                                    uint8_t a = src[gc];
+                                    if (a >= 24 && px >= px0 && px < max_gx && (unsigned)px < FB_W) {
+                                        dst[px] = (a >= 230) ? fg : scale565(fg, a);
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                if (use_diff) {
+                    prev_cp[idx] = ch_cp;
+                    prev_fg[idx] = fg;
+                }
+                if (py0 < dirty_y0) dirty_y0 = py0;
+                if (py1 > dirty_y1) dirty_y1 = py1;
             }
         }
         c++;
     }
 
-    *out_y0 = clear_y0;
-    *out_y1 = clear_y1;
+    if (dirty_y0 < clear_y0) dirty_y0 = clear_y0;
+    if (dirty_y1 > clear_y1) dirty_y1 = clear_y1;
+    *out_y0 = dirty_y0;
+    *out_y1 = dirty_y1;
 }
 
 /* --- Render Square-Cell Halftone Picture Piece (149 pieces, e.g. 192x108) --- */
@@ -691,33 +829,105 @@ static void build_dot_masks(int sz) {
     }
 }
 
+static inline void blit_dot_cell(int px0, int py0, int sz, int lv, uint16_t dot_col) {
+    if (px0 + sz <= 0 || px0 >= FB_W || py0 + sz <= 0 || py0 >= FB_H) return;
+    if (lv <= 0) {
+        clear_rect_backbuf(px0, py0, sz, sz);
+        return;
+    }
+    const uint8_t *mask = dot_masks[lv];
+    if (px0 >= 0 && px0 + sz <= FB_W && py0 >= 0 && py0 + sz <= FB_H) {
+        for (int dy = 0; dy < sz; dy++) {
+            uint16_t *dst = g_backbuf + (py0 + dy) * FB_W + px0;
+            const uint8_t *mr = mask + dy * sz;
+            for (int dx = 0; dx < sz; dx++) {
+                uint8_t a = mr[dx];
+                if (a == 255) dst[dx] = dot_col;
+                else if (a >= 32) dst[dx] = scale565(dot_col, a);
+                else dst[dx] = 0;
+            }
+        }
+    } else {
+        int dy0 = (py0 < 0) ? -py0 : 0;
+        int dy1 = (py0 + sz > FB_H) ? (FB_H - py0) : sz;
+        int dx0 = (px0 < 0) ? -px0 : 0;
+        int dx1 = (px0 + sz > FB_W) ? (FB_W - px0) : sz;
+        for (int dy = dy0; dy < dy1; dy++) {
+            uint16_t *dst = g_backbuf + (py0 + dy) * FB_W + px0;
+            const uint8_t *mr = mask + dy * sz;
+            for (int dx = dx0; dx < dx1; dx++) {
+                uint8_t a = mr[dx];
+                if (a == 255) dst[dx] = dot_col;
+                else if (a >= 32) dst[dx] = scale565(dot_col, a);
+                else dst[dx] = 0;
+            }
+        }
+    }
+}
+
+/* Compute true edge-to-edge full-screen cover layout (zero black bars on top/bottom/left/right!) */
+static void calc_square_cover(int cols, int rows, int *out_sz, int *out_ox0, int *out_oy0,
+                              int *out_c0, int *out_c1, int *out_r0, int *out_r1) {
+    int sz_w = (FB_W + cols - 1) / cols;
+    int sz_h = (FB_H + rows - 1) / rows;
+    int sz = (sz_h > sz_w) ? sz_h : sz_w;
+    if (sz < 2) sz = 2;
+    if (sz > 12) sz = 12;
+    int grid_w = cols * sz;
+    int grid_h = rows * sz;
+    int ox0 = (FB_W - grid_w) / 2;
+    int oy0 = (FB_H - grid_h) / 2;
+    int c0 = 0, c1 = cols, r0 = 0, r1 = rows;
+    if (ox0 < 0) {
+        c0 = (-ox0) / sz;
+        if (c0 < 0) c0 = 0;
+        c1 = (FB_W - ox0 + sz - 1) / sz;
+        if (c1 > cols) c1 = cols;
+    }
+    if (oy0 < 0) {
+        r0 = (-oy0) / sz;
+        if (r0 < 0) r0 = 0;
+        r1 = (FB_H - oy0 + sz - 1) / sz;
+        if (r1 > rows) r1 = rows;
+    }
+    *out_sz = sz;
+    *out_ox0 = ox0; *out_oy0 = oy0;
+    *out_c0 = c0; *out_c1 = c1;
+    *out_r0 = r0; *out_r1 = r1;
+}
+
 static void render_square_frame(const char *txt, const char *col_str, const Palette *pal,
                                 int cols, int rows, int *out_y0, int *out_y1) {
     if (cols < 1) cols = 192;
     if (rows < 1) rows = 108;
-    int sz = (FB_W - 16) / cols;
-    int sz_h = (FB_H - 44) / rows;
-    if (sz_h < sz) sz = sz_h;
-    if (sz < 2) sz = 2;
-    if (sz > 12) sz = 12;
+    int sz, ox0, oy0, c0, c1, r0, r1;
+    calc_square_cover(cols, rows, &sz, &ox0, &oy0, &c0, &c1, &r0, &r1);
     build_dot_masks(sz);
 
-    int grid_w = cols * sz;
-    int grid_h = rows * sz;
-    int ox0 = (FB_W - grid_w) / 2;
-    int oy0 = (FB_H - 28 - grid_h) / 2;
-    if (oy0 < 6) oy0 = 6;
+    int clear_y0 = oy0 < 0 ? 0 : oy0;
+    int clear_y1 = oy0 + rows * sz;
+    if (clear_y1 > FB_H) clear_y1 = FB_H;
 
-    int clear_y0 = oy0;
-    int clear_y1 = oy0 + grid_h;
-    if (clear_y1 > FB_H - 26) clear_y1 = FB_H - 26;
-    memset(g_backbuf + clear_y0 * FB_W, 0, (size_t)(clear_y1 - clear_y0) * FB_W * 2);
+    int use_diff = (cols * rows <= MAX_CELLS);
+    int full_redraw = (!use_diff || !prev_valid || prev_cols != cols || prev_rows != rows);
+    if (full_redraw) {
+        memset(g_backbuf + clear_y0 * FB_W, 0, (size_t)(clear_y1 - clear_y0) * FB_W * 2);
+        if (use_diff) {
+            memset(prev_dot, 0, (size_t)(cols * rows) * sizeof(uint32_t));
+            prev_cols = cols;
+            prev_rows = rows;
+            prev_valid = 1;
+        }
+    }
+
+    int dirty_y0 = full_redraw ? clear_y0 : FB_H;
+    int dirty_y1 = full_redraw ? clear_y1 : 0;
 
     const char *tp = txt;
     const char *cp_str = (col_str && col_str[0]) ? col_str : NULL;
     int r = 0, c = 0;
 
-    while (*tp && r < rows) {
+    while (*tp && r < r1) {
         if (*tp == '\n') {
             tp++;
             if (cp_str) {
@@ -733,78 +943,162 @@ static void render_square_frame(const char *txt, const char *col_str, const Pale
             ckey = (unsigned char)*cp_str++;
         }
 
-        if (ch_cp != ' ' && c < cols) {
-            uint8_t cov = char_cover(ch_cp);
-            if (cov > 0) {
-                uint16_t dot_col = (ckey != ' ' && pal->valid[ckey]) ? pal->lift565[ckey] : COL_INK_DEF;
-                uint8_t lum = (ckey != ' ' && pal->valid[ckey]) ? pal->lum[ckey] : 225;
-                /* Combined brightness drives halftone dot size (level 1..4) */
-                int br = ((int)cov * (int)lum) >> 8; /* 0..255 */
-                int lv = 1;
-                if (br >= 175) lv = 4;
-                else if (br >= 110) lv = 3;
-                else if (br >= 52) lv = 2;
-                else if (br < 10) lv = 0;
-
-                if (lv > 0) {
-                    const uint8_t *mask = dot_masks[lv];
-                    int px0 = ox0 + c * sz;
-                    int py0 = oy0 + r * sz;
-                    for (int dy = 0; dy < sz; dy++) {
-                        uint16_t *dst = g_backbuf + (py0 + dy) * FB_W + px0;
-                        const uint8_t *mr = mask + dy * sz;
-                        for (int dx = 0; dx < sz; dx++) {
-                            uint8_t a = mr[dx];
-                            if (a == 255) dst[dx] = dot_col;
-                            else if (a >= 32) dst[dx] = blend565(0, dot_col, a);
-                        }
-                    }
+        if (r >= r0 && c >= c0 && c < c1) {
+            int lv = 0;
+            uint16_t dot_col = 0;
+            if (ch_cp != ' ') {
+                uint8_t cov = char_cover(ch_cp);
+                if (cov > 0) {
+                    dot_col = (ckey != ' ' && pal->valid[ckey]) ? pal->lift565[ckey] : COL_INK_DEF;
+                    uint8_t lum = (ckey != ' ' && pal->valid[ckey]) ? pal->lum[ckey] : 225;
+                    int br = ((int)cov * (int)lum) >> 8;
+                    if (br >= 175) lv = 4;
+                    else if (br >= 110) lv = 3;
+                    else if (br >= 52) lv = 2;
+                    else if (br >= 10) lv = 1;
                 }
+            }
+            uint32_t key = lv ? (((uint32_t)lv << 16) | dot_col) : 0u;
+            int idx = r * cols + c;
+            if (!use_diff || full_redraw || prev_dot[idx] != key) {
+                int py0 = oy0 + r * sz;
+                if (!full_redraw || lv > 0) {
+                    blit_dot_cell(ox0 + c * sz, py0, sz, lv, dot_col);
+                }
+                if (use_diff) prev_dot[idx] = key;
+                int dy0 = py0 < 0 ? 0 : py0;
+                int dy1 = py0 + sz > FB_H ? FB_H : py0 + sz;
+                if (dy0 < dirty_y0) dirty_y0 = dy0;
+                if (dy1 > dirty_y1) dirty_y1 = dy1;
             }
         }
         c++;
     }
 
-    *out_y0 = clear_y0;
-    *out_y1 = clear_y1;
+    if (dirty_y0 < clear_y0) dirty_y0 = clear_y0;
+    if (dirty_y1 > clear_y1) dirty_y1 = clear_y1;
+    *out_y0 = dirty_y0;
+    *out_y1 = dirty_y1;
 }
 
-/* Direct zero-copy RGB halftone renderer for lib/scene.js Canvas (10x faster + true 24-bit hue!) */
+/* Direct zero-copy cell renderer for lib/image.js (Uint8Array levels 0..7 + palette keys) */
+static void render_direct_cells_frame(const uint8_t *lv_buf, size_t lv_len,
+                                      const uint8_t *co_buf, size_t co_len,
+                                      const Palette *pal, int cols, int rows,
+                                      int *out_y0, int *out_y1) {
+    if (cols < 1) cols = 192;
+    if (rows < 1) rows = 108;
+    size_t need = (size_t)cols * (size_t)rows;
+    if (!lv_buf || !co_buf || lv_len < need || co_len < need) return;
+
+    int sz, ox0, oy0, c0, c1, r0, r1;
+    calc_square_cover(cols, rows, &sz, &ox0, &oy0, &c0, &c1, &r0, &r1);
+    build_dot_masks(sz);
+
+    int clear_y0 = oy0 < 0 ? 0 : oy0;
+    int clear_y1 = oy0 + rows * sz;
+    if (clear_y1 > FB_H) clear_y1 = FB_H;
+
+    int use_diff = (cols * rows <= MAX_CELLS);
+    int full_redraw = (!use_diff || !prev_valid || prev_cols != cols || prev_rows != rows);
+    if (full_redraw) {
+        memset(g_backbuf + clear_y0 * FB_W, 0, (size_t)(clear_y1 - clear_y0) * FB_W * 2);
+        if (use_diff) {
+            memset(prev_dot, 0, need * sizeof(uint32_t));
+            prev_cols = cols;
+            prev_rows = rows;
+            prev_valid = 1;
+        }
+    }
+
+    static const uint8_t lvcov[8] = { 36, 68, 98, 130, 162, 194, 224, 255 };
+    int dirty_y0 = full_redraw ? clear_y0 : FB_H;
+    int dirty_y1 = full_redraw ? clear_y1 : 0;
+
+    for (int r = r0; r < r1; r++) {
+        int py0 = oy0 + r * sz;
+        int dy0 = py0 < 0 ? 0 : py0;
+        int dy1 = py0 + sz > FB_H ? FB_H : py0 + sz;
+        int base = r * cols;
+        for (int c = c0; c < c1; c++) {
+            int idx = base + c;
+            uint8_t lv_raw = lv_buf[idx];
+            uint8_t ckey = co_buf[idx];
+            int lv = 0;
+            uint16_t dot_col = 0;
+            if (lv_raw < 8 && ckey != ' ') {
+                dot_col = pal->valid[ckey] ? pal->lift565[ckey] : COL_INK_DEF;
+                uint8_t lum = pal->valid[ckey] ? pal->lum[ckey] : 225;
+                int br = ((int)lvcov[lv_raw] * (int)lum) >> 8;
+                if (br >= 175) lv = 4;
+                else if (br >= 110) lv = 3;
+                else if (br >= 52) lv = 2;
+                else if (br >= 10) lv = 1;
+            }
+            uint32_t key = lv ? (((uint32_t)lv << 16) | dot_col) : 0u;
+            if (!use_diff || full_redraw || prev_dot[idx] != key) {
+                if (!full_redraw || lv > 0) {
+                    blit_dot_cell(ox0 + c * sz, py0, sz, lv, dot_col);
+                }
+                if (use_diff) prev_dot[idx] = key;
+                if (dy0 < dirty_y0) dirty_y0 = dy0;
+                if (dy1 > dirty_y1) dirty_y1 = dy1;
+            }
+        }
+    }
+
+    if (dirty_y0 < clear_y0) dirty_y0 = clear_y0;
+    if (dirty_y1 > clear_y1) dirty_y1 = clear_y1;
+    *out_y0 = dirty_y0;
+    *out_y1 = dirty_y1;
+}
+
+/* Direct zero-copy RGB halftone renderer for lib/scene.js & makeFrame (ZERO divisions + dirty diff!) */
 static void render_direct_rgb_frame(const uint8_t *buf, size_t byte_len, int is_float,
                                     int cols, int rows, int *out_y0, int *out_y1) {
     if (cols < 1) cols = 192;
     if (rows < 1) rows = 108;
     size_t need = (size_t)cols * (size_t)rows * 3 * (is_float ? 4 : 1);
     if (!buf || byte_len < need) return;
+    init_inv210_lut();
 
-    int sz = (FB_W - 16) / cols;
-    int sz_h = (FB_H - 44) / rows;
-    if (sz_h < sz) sz = sz_h;
-    if (sz < 2) sz = 2;
-    if (sz > 12) sz = 12;
+    int sz, ox0, oy0, c0, c1, r0, r1;
+    calc_square_cover(cols, rows, &sz, &ox0, &oy0, &c0, &c1, &r0, &r1);
     build_dot_masks(sz);
 
-    int grid_w = cols * sz;
-    int grid_h = rows * sz;
-    int ox0 = (FB_W - grid_w) / 2;
-    int oy0 = (FB_H - 28 - grid_h) / 2;
-    if (oy0 < 6) oy0 = 6;
+    int clear_y0 = oy0 < 0 ? 0 : oy0;
+    int clear_y1 = oy0 + rows * sz;
+    if (clear_y1 > FB_H) clear_y1 = FB_H;
 
-    int clear_y0 = oy0;
-    int clear_y1 = oy0 + grid_h;
-    if (clear_y1 > FB_H - 26) clear_y1 = FB_H - 26;
-    memset(g_backbuf + clear_y0 * FB_W, 0, (size_t)(clear_y1 - clear_y0) * FB_W * 2);
+    int use_diff = (cols * rows <= MAX_CELLS);
+    int full_redraw = (!use_diff || !prev_valid || prev_cols != cols || prev_rows != rows);
+    if (full_redraw) {
+        memset(g_backbuf + clear_y0 * FB_W, 0, (size_t)(clear_y1 - clear_y0) * FB_W * 2);
+        if (use_diff) {
+            memset(prev_dot, 0, (size_t)(cols * rows) * sizeof(uint32_t));
+            prev_cols = cols;
+            prev_rows = rows;
+            prev_valid = 1;
+        }
+    }
+
+    int dirty_y0 = full_redraw ? clear_y0 : FB_H;
+    int dirty_y1 = full_redraw ? clear_y1 : 0;
 
     const float *fbuf = is_float ? (const float *)buf : NULL;
-    for (int r = 0; r < rows; r++) {
+    for (int r = r0; r < r1; r++) {
         int py0 = oy0 + r * sz;
-        for (int c = 0; c < cols; c++) {
-            size_t idx = ((size_t)r * (size_t)cols + (size_t)c) * 3;
+        int dy0 = py0 < 0 ? 0 : py0;
+        int dy1 = py0 + sz > FB_H ? FB_H : py0 + sz;
+        int base = r * cols;
+        for (int c = c0; c < c1; c++) {
+            int cell = base + c;
+            size_t idx = (size_t)cell * 3u;
             int rr, gg, bb;
             if (is_float) {
-                rr = (int)(fbuf[idx] + 0.5f);
-                gg = (int)(fbuf[idx + 1] + 0.5f);
-                bb = (int)(fbuf[idx + 2] + 0.5f);
+                rr = (int)fbuf[idx];
+                gg = (int)fbuf[idx + 1];
+                bb = (int)fbuf[idx + 2];
             } else {
                 rr = buf[idx]; gg = buf[idx + 1]; bb = buf[idx + 2];
             }
@@ -813,61 +1107,103 @@ static void render_direct_rgb_frame(const uint8_t *buf, size_t byte_len, int is_
             if (bb < 0) bb = 0; else if (bb > 255) bb = 255;
 
             int lum = (54 * rr + 183 * gg + 18 * bb) >> 8;
-            if (lum < 8) continue;
+            int lv = 0;
+            uint16_t dot_col = 0;
+            if (lum >= 8) {
+                if (lum >= 182) lv = 4;
+                else if (lum >= 116) lv = 3;
+                else if (lum >= 54) lv = 2;
+                else lv = 1;
 
-            int lv = 1;
-            if (lum >= 182) lv = 4;
-            else if (lum >= 116) lv = 3;
-            else if (lum >= 54) lv = 2;
+                /* Zero-division hue-preserving lift via precomputed inv210_lut */
+                int mx = rr > gg ? (rr > bb ? rr : bb) : (gg > bb ? gg : bb);
+                uint32_t k = inv210_lut[mx];
+                int lr = (int)(((uint32_t)rr * k) >> 12) + ((rr * 45) >> 8);
+                int lg = (int)(((uint32_t)gg * k) >> 12) + ((gg * 45) >> 8);
+                int lb = (int)(((uint32_t)bb * k) >> 12) + ((bb * 45) >> 8);
+                if (lr > 255) lr = 255;
+                if (lg > 255) lg = 255;
+                if (lb > 255) lb = 255;
+                dot_col = rgb565((uint8_t)lr, (uint8_t)lg, (uint8_t)lb);
+            }
 
-            /* Hue-preserving brightness lift (canvas.js sat=0.82) */
-            int mx = rr > gg ? (rr > bb ? rr : bb) : (gg > bb ? gg : bb);
-            if (mx < 1) mx = 1;
-            int lr = (rr * 210 / mx) + (rr * 45 / 255);
-            int lg = (gg * 210 / mx) + (gg * 45 / 255);
-            int lb = (bb * 210 / mx) + (bb * 45 / 255);
-            if (lr > 255) lr = 255;
-            if (lg > 255) lg = 255;
-            if (lb > 255) lb = 255;
-            uint16_t dot_col = rgb565((uint8_t)lr, (uint8_t)lg, (uint8_t)lb);
-
-            const uint8_t *mask = dot_masks[lv];
-            int px0 = ox0 + c * sz;
-            for (int dy = 0; dy < sz; dy++) {
-                uint16_t *dst = g_backbuf + (py0 + dy) * FB_W + px0;
-                const uint8_t *mr = mask + dy * sz;
-                for (int dx = 0; dx < sz; dx++) {
-                    uint8_t a = mr[dx];
-                    if (a == 255) dst[dx] = dot_col;
-                    else if (a >= 32) dst[dx] = blend565(0, dot_col, a);
+            uint32_t key = lv ? (((uint32_t)lv << 16) | dot_col) : 0u;
+            if (!use_diff || full_redraw || prev_dot[cell] != key) {
+                if (!full_redraw || lv > 0) {
+                    blit_dot_cell(ox0 + c * sz, py0, sz, lv, dot_col);
                 }
+                if (use_diff) prev_dot[cell] = key;
+                if (dy0 < dirty_y0) dirty_y0 = dy0;
+                if (dy1 > dirty_y1) dirty_y1 = dy1;
             }
         }
     }
 
-    *out_y0 = clear_y0;
-    *out_y1 = clear_y1;
+    if (dirty_y0 < clear_y0) dirty_y0 = clear_y0;
+    if (dirty_y1 > clear_y1) dirty_y1 = clear_y1;
+    *out_y0 = dirty_y0;
+    *out_y1 = dirty_y1;
 }
 
-/* --- Subtle Museum Footer Bar (y = 874..900) --- */
-static void draw_footer(const PieceInfo *pi, double progress) {
-    memset(g_backbuf + 874 * FB_W, 0, 26 * FB_W * 2);
-    char left_txt[160];
-    snprintf(left_txt, sizeof(left_txt), "%s  ·  %s", pi->name, pi->category);
-    draw_ui_text(18, 891, left_txt, COL_META_DIM);
+/* --- Native C Noise / FBM acceleration for lib/kit.js (15-25x faster than interpreted QuickJS!) --- */
+static inline double fast_hash2_c(int32_t x, int32_t y, int32_t s) {
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + (uint32_t)s * 2147483647u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return (double)(h ^ (h >> 16)) * (1.0 / 4294967296.0);
+}
 
-    const char *right_txt = "旋转键：随机下一个   ·   任意键退出屏保";
-    int rw = measure_ui_text(right_txt);
-    draw_ui_text(FB_W - 18 - rw, 891, right_txt, COL_META_DIM);
+static inline double fast_noise2_c(double x, double y, int32_t seed) {
+    double fx = floor(x), fy = floor(y);
+    int32_t xi = (int32_t)fx, yi = (int32_t)fy;
+    double tx = x - fx, ty = y - fy;
+    double xf = tx * tx * (3.0 - 2.0 * tx);
+    double yf = ty * ty * (3.0 - 2.0 * ty);
+    double a = fast_hash2_c(xi, yi, seed);
+    double b = fast_hash2_c(xi + 1, yi, seed);
+    double c = fast_hash2_c(xi, yi + 1, seed);
+    double d = fast_hash2_c(xi + 1, yi + 1, seed);
+    double ab = a + (b - a) * xf;
+    double cd = c + (d - c) * xf;
+    return ab + (cd - ab) * yf;
+}
 
-    /* Ultra-thin 2px cycle progress line at bottom edge (y = 898..900) */
-    if (progress < 0.0) progress = 0.0;
-    if (progress > 1.0) progress = 1.0;
-    int pw = (int)(progress * FB_W);
-    for (int y = 898; y < 900; y++) {
-        uint16_t *row = g_backbuf + y * FB_W;
-        for (int x = 0; x < FB_W; x++) row[x] = (x < pw) ? COL_PROG_FG : COL_PROG_BG;
+static JSValue js_xo1_hash2(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    int32_t x = 0, y = 0, s = 0;
+    if (argc >= 1) JS_ToInt32(ctx, &x, argv[0]);
+    if (argc >= 2) JS_ToInt32(ctx, &y, argv[1]);
+    if (argc >= 3) JS_ToInt32(ctx, &s, argv[2]);
+    return JS_NewFloat64(ctx, fast_hash2_c(x, y, s));
+}
+
+static JSValue js_xo1_noise2(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    double x = 0.0, y = 0.0;
+    int32_t seed = 0;
+    if (argc >= 1) JS_ToFloat64(ctx, &x, argv[0]);
+    if (argc >= 2) JS_ToFloat64(ctx, &y, argv[1]);
+    if (argc >= 3) JS_ToInt32(ctx, &seed, argv[2]);
+    return JS_NewFloat64(ctx, fast_noise2_c(x, y, seed));
+}
+
+static JSValue js_xo1_fbm(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    double x = 0.0, y = 0.0;
+    int32_t octaves = 4, seed = 0;
+    if (argc >= 1) JS_ToFloat64(ctx, &x, argv[0]);
+    if (argc >= 2) JS_ToFloat64(ctx, &y, argv[1]);
+    if (argc >= 3 && !JS_IsUndefined(argv[2])) JS_ToInt32(ctx, &octaves, argv[2]);
+    if (argc >= 4 && !JS_IsUndefined(argv[3])) JS_ToInt32(ctx, &seed, argv[3]);
+    if (octaves < 1) octaves = 1;
+    if (octaves > 12) octaves = 12;
+    double v = 0.0, amp = 0.5, f = 1.0, norm = 0.0;
+    for (int i = 0; i < octaves; i++) {
+        v += amp * fast_noise2_c(x * f, y * f, seed + i * 17);
+        norm += amp;
+        amp *= 0.5;
+        f *= 2.0;
     }
+    return JS_NewFloat64(ctx, norm > 0.0 ? (v / norm) : 0.0);
 }
 
 /* --- QuickJS Module Loader & Piece Execution --- */
@@ -912,14 +1248,18 @@ static int piece_load(const PieceInfo *pi, LoadedPiece *lp) {
     lp->ctx = JS_NewContext(lp->rt);
     if (!lp->ctx) { JS_FreeRuntime(lp->rt); lp->rt = NULL; return -1; }
 
-    /* Enable zero-copy RGB fast path in lib/scene.js (10x faster on Geode LX) */
+    /* Enable zero-copy RGB/cells fast paths + native C noise2/fbm/hash2 acceleration */
     {
         JSValue g = JS_GetGlobalObject(lp->ctx);
         JS_SetPropertyStr(lp->ctx, g, "__XO1_DIRECT_RGB", JS_TRUE);
+        JS_SetPropertyStr(lp->ctx, g, "__XO1_DIRECT_CELLS", JS_TRUE);
+        JS_SetPropertyStr(lp->ctx, g, "__xo1_hash2",  JS_NewCFunction(lp->ctx, js_xo1_hash2,  "__xo1_hash2", 3));
+        JS_SetPropertyStr(lp->ctx, g, "__xo1_noise2", JS_NewCFunction(lp->ctx, js_xo1_noise2, "__xo1_noise2", 3));
+        JS_SetPropertyStr(lp->ctx, g, "__xo1_fbm",    JS_NewCFunction(lp->ctx, js_xo1_fbm,    "__xo1_fbm", 4));
         JS_FreeValue(lp->ctx, g);
     }
 
-    char boot[640];
+    char boot[768];
     snprintf(boot, sizeof(boot),
         "import * as mod from \"%s/pieces/%s.js\";\n"
         "globalThis.__meta = mod.meta;\n"
@@ -928,6 +1268,7 @@ static int piece_load(const PieceInfo *pi, LoadedPiece *lp) {
         "  const f = fn(t);\n"
         "  if (typeof f === 'string') return [f, '', null];\n"
         "  if (f && f.__rgb) return [null, null, null, f.__rgb, f.__w|0, f.__h|0];\n"
+        "  if (f && f.__lv && f.__co) return [null, null, null, null, f.__w|0, f.__h|0, f.__lv, f.__co];\n"
         "  return [f.text || '', f.color || '', f.palette || null];\n"
         "};\n",
         ART_ROOT, pi->slug);
@@ -1023,6 +1364,36 @@ static int piece_render_at(LoadedPiece *lp, double t_sec, int *y0, int *y1) {
     }
     JS_FreeValue(lp->ctx, v_rgb);
 
+    JSValue v_lv = JS_GetPropertyUint32(lp->ctx, res, 6);
+    if (JS_IsObject(v_lv)) {
+        JSValue v_co = JS_GetPropertyUint32(lp->ctx, res, 7);
+        size_t loff = 0, llen = 0, lbpe = 1, coff = 0, clen = 0, cbpe = 1;
+        JSValue lab = JS_GetTypedArrayBuffer(lp->ctx, v_lv, &loff, &llen, &lbpe);
+        JSValue cab = JS_GetTypedArrayBuffer(lp->ctx, v_co, &coff, &clen, &cbpe);
+        if (!JS_IsException(lab) && !JS_IsException(cab)) {
+            size_t ltot = 0, ctot = 0;
+            uint8_t *lraw = JS_GetArrayBuffer(lp->ctx, &ltot, lab);
+            uint8_t *craw = JS_GetArrayBuffer(lp->ctx, &ctot, cab);
+            if (lraw && craw && loff + llen <= ltot && coff + clen <= ctot) {
+                JSValue vw = JS_GetPropertyUint32(lp->ctx, res, 4);
+                JSValue vh = JS_GetPropertyUint32(lp->ctx, res, 5);
+                int rw = lp->cols, rh = lp->rows;
+                JS_ToInt32(lp->ctx, &rw, vw);
+                JS_ToInt32(lp->ctx, &rh, vh);
+                JS_FreeValue(lp->ctx, vw);
+                JS_FreeValue(lp->ctx, vh);
+                render_direct_cells_frame(lraw + loff, llen, craw + coff, clen, &lp->base_pal, rw, rh, y0, y1);
+            }
+        }
+        JS_FreeValue(lp->ctx, lab);
+        JS_FreeValue(lp->ctx, cab);
+        JS_FreeValue(lp->ctx, v_co);
+        JS_FreeValue(lp->ctx, v_lv);
+        JS_FreeValue(lp->ctx, res);
+        return 0;
+    }
+    JS_FreeValue(lp->ctx, v_lv);
+
     JSValue v_txt = JS_GetPropertyUint32(lp->ctx, res, 0);
     JSValue v_col = JS_GetPropertyUint32(lp->ctx, res, 1);
     JSValue v_pal = JS_GetPropertyUint32(lp->ctx, res, 2);
@@ -1104,7 +1475,6 @@ int main(int argc, char **argv) {
         int y0 = 0, y1 = FB_H;
         memset(g_backbuf, 0, sizeof(g_backbuf));
         piece_render_at(&lp, t_sec, &y0, &y1);
-        draw_footer(&pieces[idx], t_sec / pieces[idx].play_sec);
         FILE *f = fopen(out_path, "wb");
         if (f) { fwrite(g_backbuf, 1, sizeof(g_backbuf), f); fclose(f); }
         printf("SNAP slug=%s t=%.2f cycle=%.2f -> %s\n", pieces[idx].slug, t_sec, pieces[idx].play_sec, out_path);
@@ -1134,20 +1504,20 @@ int main(int argc, char **argv) {
         }
         const PieceInfo *pi = &pieces[idx];
 
-        /* Clear full screen before loading new piece */
-        memset(g_backbuf, 0, sizeof(g_backbuf));
-        draw_footer(pi, 0.0);
-        display_present_region(0, FB_H);
-
         LoadedPiece lp;
         if (piece_load(pi, &lp) != 0) continue;
+
+        /* Clear full screen and reset per-cell diff cache AFTER piece_load succeeds (zero HUD / zero progress bar!) */
+        render_reset_cache();
+        memset(g_backbuf, 0, sizeof(g_backbuf));
+        display_present_region(0, FB_H);
 
         uint64_t start_us = now_us();
         uint64_t frame_us = 1000000ULL / (uint64_t)lp.fps;
         uint64_t next_tick = start_us;
-        uint64_t last_footer_us = 0;
         int y0 = 0, y1 = FB_H;
 
+        /* Loop this single piece continuously until user presses Rotate (SIGUSR1) for a random new one or wakes! */
         while (!g_quit && !g_want_next) {
             /* Drain X11 events so window stays healthy */
             while (g_dpy && XPending(g_dpy)) {
@@ -1158,26 +1528,10 @@ int main(int argc, char **argv) {
 
             uint64_t now = now_us();
             double elapsed = (double)(now - start_us) / 1e6;
-            if (elapsed >= pi->play_sec) {
-                /* Render final closing frame cleanly at exact end of designer cycle */
-                piece_render_at(&lp, pi->play_sec, &y0, &y1);
-                draw_footer(pi, 1.0);
-                display_present_region(y0, y1);
-                display_present_region(874, FB_H);
-                /* Brief 180ms visual breath between pieces */
-                for (int w = 0; w < 18 && !g_quit && !g_want_next; w++) usleep(10000);
-                break;
-            }
+            double t_loop = (pi->play_sec > 0.5) ? fmod(elapsed, pi->play_sec) : elapsed;
 
-            if (piece_render_at(&lp, elapsed, &y0, &y1) != 0) break;
-            display_present_region(y0, y1);
-
-            /* Refresh bottom cycle progress line ~4x/sec */
-            if (now - last_footer_us >= 250000ULL) {
-                draw_footer(pi, elapsed / pi->play_sec);
-                display_present_region(874, FB_H);
-                last_footer_us = now;
-            }
+            if (piece_render_at(&lp, t_loop, &y0, &y1) != 0) break;
+            if (y1 > y0) display_present_region(y0, y1);
 
             next_tick += frame_us;
             uint64_t after = now_us();

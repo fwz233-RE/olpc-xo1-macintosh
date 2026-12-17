@@ -448,6 +448,7 @@ class BiliController:
     def play_index(self, idx):
         if not self.videos or idx < 0 or idx >= len(self.videos):
             return
+        self.thumb_gen += 1  # Immediately cancel background feed thumbnail fetches so playback starts fast!
         self.play_gen += 1
         gen = self.play_gen
         v = self.videos[idx]
@@ -488,28 +489,14 @@ class BiliController:
         if gen != self.play_gen:
             return
 
-        # Fetch 1-bit Atkinson cover + Danmaku XML in background threads!
-        def do_cov():
-            p = make_atkinson_cover_400(pic)
-            if p and gen == self.play_gen:
-                emit({"ev": "cover", "path": p})
-
-        def do_dm():
-            dm = fetch_danmaku(cid)
-            if dm and gen == self.play_gen:
-                emit({"ev": "danmaku", "items": dm})
-
-        threading.Thread(target=do_cov, daemon=True).start()
-        threading.Thread(target=do_dm, daemon=True).start()
-
-        # Fetch 360p MP4 stream URL (qn=16, fnval=1 -> muxed H.264 + AAC!)
+        # Fetch 360p MP4 stream URL FIRST (never let cover/danmaku compete with startup on 433MHz single core!)
         try:
             pu = http_get_json(
                 f"https://api.bilibili.com/x/player/playurl?bvid={bvid}&cid={cid}&qn=16&fnval=1&platform=html5&high_quality=0"
             )
             durl = ((pu.get("data") or {}).get("durl")) or []
             if not durl or not durl[0].get("url"):
-                emit({"ev": "error", "msg": "No playable 360p stream (try QR Login)"})
+                emit({"ev": "error", "msg": "Stream unavailable (PGC/VIP video - pick another)"})
                 return
             stream_url = durl[0]["url"]
         except Exception as e:
@@ -519,6 +506,23 @@ class BiliController:
 
         if gen != self.play_gen:
             return
+
+        # Only download 400x225 cover in Audio-Only mode; delay danmaku fetch 2.5s until playback is steady!
+        if self.audio_only and pic:
+            def do_cov():
+                p = make_atkinson_cover_400(pic)
+                if p and gen == self.play_gen:
+                    emit({"ev": "cover", "path": p})
+            threading.Thread(target=do_cov, daemon=True).start()
+
+        def do_dm_delayed():
+            time.sleep(2.5)
+            if gen != self.play_gen or self.audio_only:
+                return
+            dm = fetch_danmaku(cid)
+            if dm and gen == self.play_gen:
+                emit({"ev": "danmaku", "items": dm[:120]})
+        threading.Thread(target=do_dm_delayed, daemon=True).start()
 
         emit({"ev": "status", "msg": "Starting 1984 1-bit stream..."})
         proc = subprocess.Popen(

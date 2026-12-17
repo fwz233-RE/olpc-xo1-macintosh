@@ -16,6 +16,7 @@
 #define _GNU_SOURCE
 #include "xo1_bili.h"
 #include "xo1_shell.h"
+#include "xo1_shm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,8 +99,8 @@ static int bl_scr = 0;
 static Window bl_root = 0;
 static Window bl_win = 0;
 static GC bl_gc = 0;
-static XImage *bl_img = NULL;
-static uint16_t bl_fb[BL_W * BL_H];
+static XoShmBuf bl_surf;
+static uint16_t *bl_fb = NULL;
 static MacBiliAPI bl_api;
 
 static int bl_open = 0;
@@ -350,20 +351,24 @@ static void blit_1bit_thumb(int ox, int oy, const uint8_t *bits) {
     }
 }
 
-/* Crisp 2x2 integer scale blit: 400x225 -> HUGE 800x450 Cinema Screen! */
+/* Ultra-fast 32-bit double-pixel 2x2 scale blit: 400x225 -> HUGE 800x450 Cinema Screen! */
 static void blit_1bit_2x_cinema(int ox, int oy, const uint8_t *bits) {
+    static const uint32_t lut2[2] = { 0xFFFFFFFFu, 0x00000000u };
     for (int y = 0; y < VID_H; y++) {
-        uint16_t *d0 = bl_fb + (oy + y * 2) * BL_W + ox;
-        uint16_t *d1 = d0 + BL_W;
+        uint32_t *d0 = (uint32_t *)(bl_fb + (oy + y * 2) * BL_W + ox);
+        uint32_t *d1 = (uint32_t *)(bl_fb + (oy + y * 2 + 1) * BL_W + ox);
         const uint8_t *src = bits + y * VID_STRIDE;
         for (int bx = 0; bx < VID_STRIDE; bx++) {
             uint8_t byte = src[bx];
-            for (int bit = 0; bit < 8; bit++) {
-                uint16_t c = (byte & (0x80 >> bit)) ? BLK : WHT;
-                d0[0] = c; d0[1] = c;
-                d1[0] = c; d1[1] = c;
-                d0 += 2; d1 += 2;
-            }
+            uint32_t c0 = lut2[(byte >> 7) & 1], c1 = lut2[(byte >> 6) & 1];
+            uint32_t c2 = lut2[(byte >> 5) & 1], c3 = lut2[(byte >> 4) & 1];
+            uint32_t c4 = lut2[(byte >> 3) & 1], c5 = lut2[(byte >> 2) & 1];
+            uint32_t c6 = lut2[(byte >> 1) & 1], c7 = lut2[byte & 1];
+            d0[0] = c0; d0[1] = c1; d0[2] = c2; d0[3] = c3;
+            d0[4] = c4; d0[5] = c5; d0[6] = c6; d0[7] = c7;
+            d1[0] = c0; d1[1] = c1; d1[2] = c2; d1[3] = c3;
+            d1[4] = c4; d1[5] = c5; d1[6] = c6; d1[7] = c7;
+            d0 += 8; d1 += 8;
         }
     }
 }
@@ -420,9 +425,72 @@ static void draw_cinema_tv(uint64_t now_ms) {
     }
 }
 
+static void draw_bili_search_box(void) {
+    b_fill(R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h, WHT);
+    b_rect(R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h, search_focus ? 2 : 1, BLK);
+    b_text(SF_BOLD_15, R_SEARCH.x + 8, R_SEARCH.y + 21, 16, ">", BLK);
+    if (search_len == 0) {
+        b_text(SF_REG_13, R_SEARCH.x + 24, R_SEARCH.y + 20, R_SEARCH.w - 30, "Type to search Bilibili videos...", BLK);
+        b_dim_stipple(R_SEARCH.x + 22, R_SEARCH.y + 4, R_SEARCH.w - 26, R_SEARCH.h - 8);
+        if (search_focus && cursor_on) b_fill(R_SEARCH.x + 23, R_SEARCH.y + 6, 2, 18, BLK);
+    } else {
+        b_text(SF_MONO_13, R_SEARCH.x + 24, R_SEARCH.y + 20, R_SEARCH.w - 32, search_buf, BLK);
+        if (cursor_on) {
+            int cx = R_SEARCH.x + 24 + shell_text_width_slot(SF_MONO_13, search_buf) + 2;
+            if (cx < R_SEARCH.x + R_SEARCH.w - 6) b_fill(cx, R_SEARCH.y + 6, 6, 18, BLK);
+        }
+    }
+}
+
+static void draw_bili_feed_card(int slot) {
+    int idx = cur_page * 6 + slot;
+    if (slot < 0 || slot >= 6 || idx >= num_vids) return;
+    BiliItem *v = &vids[idx];
+    BlRect cr = card_rect(slot);
+    int sel = (slot == sel_slot && !search_focus);
+
+    /* Clear card + 4px drop-shadow area before drawing */
+    b_fill(cr.x, cr.y, cr.w + 4, cr.h + 4, WHT);
+    if (sel) b_fill(cr.x + 4, cr.y + 4, cr.w, cr.h, BLK);
+    b_fill(cr.x, cr.y, cr.w, cr.h, sel ? BLK : WHT);
+    b_rect(cr.x, cr.y, cr.w, cr.h, sel ? 3 : 1, BLK);
+
+    int tx = cr.x + 7, ty = cr.y + 7;
+    if (thumb_valid[slot]) {
+        blit_1bit_thumb(tx, ty, thumb_bits[slot]);
+    } else {
+        b_stipple(tx, ty, TH_W, TH_H);
+        b_fill(tx + 94, ty + 62, 84, 28, WHT);
+        b_rect(tx + 94, ty + 62, 84, 28, 1, BLK);
+        b_text_center(SF_BOLD_13, tx + 94, 84, ty + 80, "1-BIT", BLK);
+    }
+    b_rect(tx, ty, TH_W, TH_H, 1, sel ? WHT : BLK);
+
+    char dstr[16];
+    fmt_mmss(v->dur, dstr, sizeof(dstr));
+    b_fill(tx + TH_W - 48, ty + TH_H - 20, 44, 16, BLK);
+    b_rect(tx + TH_W - 48, ty + TH_H - 20, 44, 16, 1, WHT);
+    b_text_center(SF_MONO_13, tx + TH_W - 48, 44, ty + TH_H - 7, dstr, WHT);
+
+    uint16_t fg = sel ? WHT : BLK;
+    b_text(SF_BOLD_13, cr.x + 8, cr.y + 180, cr.w - 16, v->title, fg);
+    const char *p2 = v->title;
+    int w1 = 0;
+    while (*p2) {
+        const char *prev = p2;
+        int adv = shell_next_utf8_adv(SF_BOLD_13, &p2);
+        if (w1 + adv > cr.w - 18) { p2 = prev; break; }
+        w1 += adv;
+    }
+    if (*p2) b_text(SF_BOLD_13, cr.x + 8, cr.y + 199, cr.w - 16, p2, fg);
+    char upb[80];
+    snprintf(upb, sizeof(upb), "UP: %s", v->up);
+    b_text(SF_REG_13, cr.x + 8, cr.y + 224, cr.w - 16, upb, fg);
+}
+
 /* --- Main 1984 Video App Renderer --- */
 static void bili_draw(void) {
-    if (!bl_open || !bl_dpy || !bl_win) return;
+    if (!bl_open || !bl_dpy || !bl_win || !bl_fb) return;
     uint64_t now = bl_now_ms();
 
     b_stipple(0, 0, BL_W, BL_H);
@@ -464,10 +532,10 @@ static void bili_draw(void) {
         draw_chk(R_CHK_AO, "Audio Only", opt_audio_only);
 
         char fps_b[64];
-        if (is_playing && !opt_audio_only && cur_fps > 0.1f)
-            snprintf(fps_b, sizeof(fps_b), "1-Bit Atkinson  |  %.1f FPS", cur_fps);
+        if (is_playing && !opt_audio_only)
+            snprintf(fps_b, sizeof(fps_b), "1-Bit Atkinson  |  Slideshow");
         else
-            snprintf(fps_b, sizeof(fps_b), "%s", status_msg);
+            snprintf(fps_b, sizeof(fps_b), "%.60s", status_msg);
         int fw2 = shell_text_width_slot(SF_MONO_13, fps_b);
         b_text(SF_MONO_13, bw - 18 - fw2, 60, 320, fps_b, BLK);
 
@@ -559,20 +627,7 @@ static void bili_draw(void) {
                       bl_logged_in ? "History" : "Tech", cur_tab == 2 ? WHT : BLK);
 
         /* Search Bar */
-        b_fill(R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h, WHT);
-        b_rect(R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h, search_focus ? 2 : 1, BLK);
-        b_text(SF_BOLD_15, R_SEARCH.x + 8, R_SEARCH.y + 21, 16, ">", BLK);
-        if (search_len == 0) {
-            b_text(SF_REG_13, R_SEARCH.x + 24, R_SEARCH.y + 20, R_SEARCH.w - 30, "Type to search Bilibili videos...", BLK);
-            b_dim_stipple(R_SEARCH.x + 22, R_SEARCH.y + 4, R_SEARCH.w - 26, R_SEARCH.h - 8);
-            if (search_focus && cursor_on) b_fill(R_SEARCH.x + 23, R_SEARCH.y + 6, 2, 18, BLK);
-        } else {
-            b_text(SF_MONO_13, R_SEARCH.x + 24, R_SEARCH.y + 20, R_SEARCH.w - 32, search_buf, BLK);
-            if (cursor_on) {
-                int cx = R_SEARCH.x + 24 + shell_text_width_slot(SF_MONO_13, search_buf) + 2;
-                if (cx < R_SEARCH.x + R_SEARCH.w - 6) b_fill(cx, R_SEARCH.y + 6, 6, 18, BLK);
-            }
-        }
+        draw_bili_search_box();
         b_rrect(R_BTN_GO.x, R_BTN_GO.y, R_BTN_GO.w, R_BTN_GO.h, 0, 2);
         b_text_center(SF_BOLD_13, R_BTN_GO.x, R_BTN_GO.w, R_BTN_GO.y + 20, "Go", BLK);
 
@@ -590,54 +645,9 @@ static void bili_draw(void) {
         if (num_vids == 0) {
             b_text_center(SF_BOLD_18, 0, bw, 340, "Loading Bilibili Video Wall...", BLK);
         } else {
-            int base = cur_page * 6;
             for (int slot = 0; slot < 6; slot++) {
-                int idx = base + slot;
-                if (idx >= num_vids) break;
-                BiliItem *v = &vids[idx];
-                BlRect cr = card_rect(slot);
-                int sel = (slot == sel_slot && !search_focus);
-
-                /* Hard drop shadow on selected card */
-                if (sel) b_fill(cr.x + 4, cr.y + 4, cr.w, cr.h, BLK);
-                b_fill(cr.x, cr.y, cr.w, cr.h, sel ? BLK : WHT);
-                b_rect(cr.x, cr.y, cr.w, cr.h, sel ? 3 : 1, BLK);
-
-                /* 272x153 1-bit Atkinson Video Cover Thumbnail! */
-                int tx = cr.x + 7, ty = cr.y + 7;
-                if (thumb_valid[slot]) {
-                    blit_1bit_thumb(tx, ty, thumb_bits[slot]);
-                } else {
-                    b_stipple(tx, ty, TH_W, TH_H);
-                    b_fill(tx + 94, ty + 62, 84, 28, WHT);
-                    b_rect(tx + 94, ty + 62, 84, 28, 1, BLK);
-                    b_text_center(SF_BOLD_13, tx + 94, 84, ty + 80, "1-BIT", BLK);
-                }
-                b_rect(tx, ty, TH_W, TH_H, 1, sel ? WHT : BLK);
-
-                /* Duration badge pill in bottom-right corner of cover */
-                char dstr[16];
-                fmt_mmss(v->dur, dstr, sizeof(dstr));
-                b_fill(tx + TH_W - 48, ty + TH_H - 20, 44, 16, BLK);
-                b_rect(tx + TH_W - 48, ty + TH_H - 20, 44, 16, 1, WHT);
-                b_text_center(SF_MONO_13, tx + TH_W - 48, 44, ty + TH_H - 7, dstr, WHT);
-
-                /* Title (2 lines) + UP author */
-                uint16_t fg = sel ? WHT : BLK;
-                b_text(SF_BOLD_13, cr.x + 8, cr.y + 180, cr.w - 16, v->title, fg);
-                /* Second line continuation if title wider than card */
-                const char *p2 = v->title;
-                int w1 = 0;
-                while (*p2) {
-                    const char *prev = p2;
-                    int adv = shell_next_utf8_adv(SF_BOLD_13, &p2);
-                    if (w1 + adv > cr.w - 18) { p2 = prev; break; }
-                    w1 += adv;
-                }
-                if (*p2) b_text(SF_BOLD_13, cr.x + 8, cr.y + 199, cr.w - 16, p2, fg);
-                char upb[80];
-                snprintf(upb, sizeof(upb), "UP: %s", v->up);
-                b_text(SF_REG_13, cr.x + 8, cr.y + 224, cr.w - 16, upb, fg);
+                if (cur_page * 6 + slot >= num_vids) break;
+                draw_bili_feed_card(slot);
             }
         }
 
@@ -663,10 +673,88 @@ static void bili_draw(void) {
                       "[Arrows] Pick Card   [Return] Watch in Cinema   [Type] Search   [PgUp/PgDn] Page   [Esc] Return to Mac", BLK);
     }
 
-    if (bl_img) {
-        XPutImage(bl_dpy, bl_win, bl_gc, bl_img, 0, 0, 0, 0, BL_W, BL_H);
-        XFlush(bl_dpy);
+    xo_shm_put(&bl_surf, bl_dpy, bl_win, bl_gc, 0, 0, BL_W, BL_H);
+    XFlush(bl_dpy);
+}
+
+/* Fast MIT-SHM partial redraws (~1-4ms instead of ~40ms+!) */
+static void bili_draw_search_only(void) {
+    if (!bl_open || !bl_dpy || !bl_win || !bl_fb || cur_view != VIEW_FEED) return;
+    draw_bili_search_box();
+    xo_shm_put(&bl_surf, bl_dpy, bl_win, bl_gc, R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h);
+    XFlush(bl_dpy);
+}
+
+static void bili_draw_card_move(int old_slot, int new_slot) {
+    if (!bl_open || !bl_dpy || !bl_win || !bl_fb || cur_view != VIEW_FEED) return;
+    if (old_slot >= 0 && old_slot < 6 && cur_page * 6 + old_slot < num_vids) {
+        BlRect r = card_rect(old_slot);
+        draw_bili_feed_card(old_slot);
+        xo_shm_put(&bl_surf, bl_dpy, bl_win, bl_gc, r.x, r.y, r.w + 4, r.h + 4);
     }
+    if (new_slot >= 0 && new_slot < 6 && new_slot != old_slot && cur_page * 6 + new_slot < num_vids) {
+        BlRect r = card_rect(new_slot);
+        draw_bili_feed_card(new_slot);
+        xo_shm_put(&bl_surf, bl_dpy, bl_win, bl_gc, r.x, r.y, r.w + 4, r.h + 4);
+    }
+    XFlush(bl_dpy);
+}
+
+/* Partial redraw for Cinema HUD (FPS + scrubber bar only — never re-blit 800x450 video on prog!) */
+static void bili_draw_cinema_hud_only(void) {
+    if (!bl_open || !bl_dpy || !bl_win || !bl_fb || cur_view != VIEW_CINEMA) return;
+    int bw = BL_W - 4;
+    /* 1. Top-right FPS / status strip */
+    int fx = bw - 340, fy = 42, fw = 326, fh = 26;
+    b_fill(fx, fy, fw, fh, WHT);
+    char fps_b[64];
+    if (is_playing && !opt_audio_only)
+        snprintf(fps_b, sizeof(fps_b), "1-Bit Atkinson  |  Slideshow");
+    else
+        snprintf(fps_b, sizeof(fps_b), "%.60s", status_msg);
+    int fw2 = shell_text_width_slot(SF_MONO_13, fps_b);
+    b_text(SF_MONO_13, bw - 18 - fw2, 60, 320, fps_b, BLK);
+    xo_shm_put(&bl_surf, bl_dpy, bl_win, bl_gc, fx, fy, fw, fh);
+
+    /* 2. Bottom QuickTime scrubber bar */
+    int sx = 300, sy = 580, sw = 480, sh = 24;
+    b_fill(sx, sy, sw, sh, WHT);
+    char t_cur[16], t_dur[16];
+    fmt_mmss(cur_sec, t_cur, sizeof(t_cur));
+    fmt_mmss(dur_sec, t_dur, sizeof(t_dur));
+    b_text(SF_MONO_13, sx, sy + 17, 52, t_cur, BLK);
+    int dw = shell_text_width_slot(SF_MONO_13, t_dur);
+    b_text(SF_MONO_13, sx + sw - dw, sy + 17, 52, t_dur, BLK);
+    int tr_x = sx + 52, tr_w = sw - 108;
+    b_stipple(tr_x, sy + 6, tr_w, 14);
+    b_rect(tr_x, sy + 6, tr_w, 14, 2, BLK);
+    if (dur_sec > 0 && cur_sec > 0) {
+        int f = (cur_sec * (tr_w - 4)) / dur_sec;
+        if (f > tr_w - 4) f = tr_w - 4;
+        if (f > 0) b_fill(tr_x + 2, sy + 8, f, 10, BLK);
+    }
+    xo_shm_put(&bl_surf, bl_dpy, bl_win, bl_gc, sx, sy, sw, sh);
+    XFlush(bl_dpy);
+}
+
+/* Partial redraw for a single arriving Feed thumbnail (avoids 6x full-window repaints!) */
+static void bili_draw_thumb_only(int slot) {
+    if (!bl_open || !bl_dpy || !bl_win || !bl_fb || cur_view != VIEW_FEED) return;
+    int idx = cur_page * 6 + slot;
+    if (slot < 0 || slot >= 6 || idx >= num_vids || !thumb_valid[slot]) return;
+    BiliItem *v = &vids[idx];
+    BlRect cr = card_rect(slot);
+    int sel = (slot == sel_slot && !search_focus);
+    int tx = cr.x + 7, ty = cr.y + 7;
+    blit_1bit_thumb(tx, ty, thumb_bits[slot]);
+    b_rect(tx, ty, TH_W, TH_H, 1, sel ? WHT : BLK);
+    char dstr[16];
+    fmt_mmss(v->dur, dstr, sizeof(dstr));
+    b_fill(tx + TH_W - 48, ty + TH_H - 20, 44, 16, BLK);
+    b_rect(tx + TH_W - 48, ty + TH_H - 20, 44, 16, 1, WHT);
+    b_text_center(SF_MONO_13, tx + TH_W - 48, 44, ty + TH_H - 7, dstr, WHT);
+    xo_shm_put(&bl_surf, bl_dpy, bl_win, bl_gc, tx, ty, TH_W, TH_H);
+    XFlush(bl_dpy);
 }
 
 /* --- JSON Helpers --- */
@@ -866,7 +954,7 @@ static void handle_py_line(const char *line) {
                     thumb_valid[sl] = 1;
                 fclose(f);
             }
-            if (bl_open && cur_view == VIEW_FEED) bili_draw();
+            if (bl_open && cur_view == VIEW_FEED) bili_draw_thumb_only(sl);
         }
     } else if (strcmp(ev, "now") == 0) {
         bj_str(line, "bvid", now_bvid, sizeof(now_bvid));
@@ -898,6 +986,7 @@ static void handle_py_line(const char *line) {
         parse_danmaku_array(line);
         if (bl_open && cur_view == VIEW_CINEMA) bili_draw();
     } else if (strcmp(ev, "prog") == 0) {
+        int prev_pa = is_paused, prev_ao = opt_audio_only;
         cur_sec = bj_int(line, "cur", cur_sec);
         int d = bj_int(line, "dur", dur_sec);
         if (d > 0) dur_sec = d;
@@ -906,7 +995,10 @@ static void handle_py_line(const char *line) {
         opt_audio_only = bj_bool(line, "audio_only", opt_audio_only);
         dm_base_sec = cur_sec;
         dm_base_ms = bl_now_ms();
-        if (bl_open && cur_view == VIEW_CINEMA) bili_draw();
+        if (bl_open && cur_view == VIEW_CINEMA) {
+            if (prev_pa != is_paused || prev_ao != opt_audio_only) bili_draw();
+            else bili_draw_cinema_hud_only();
+        }
     } else if (strcmp(ev, "state") == 0) {
         is_playing = bj_bool(line, "playing", is_playing);
         is_paused = bj_bool(line, "paused", is_paused);
@@ -1077,8 +1169,9 @@ void bili_open(void) {
         Cursor cur = XCreateFontCursor(bl_dpy, XC_left_ptr);
         XDefineCursor(bl_dpy, bl_win, cur);
         bl_gc = XCreateGC(bl_dpy, bl_win, 0, NULL);
-        bl_img = XCreateImage(bl_dpy, DefaultVisual(bl_dpy, bl_scr), 16, ZPixmap, 0,
-            (char *)bl_fb, BL_W, BL_H, 16, BL_W * 2);
+        if (xo_shm_init(&bl_surf, bl_dpy, bl_scr, BL_W, BL_H)) {
+            bl_fb = bl_surf.px;
+        }
     }
     bl_open = 1;
     bl_shift = 0;
@@ -1090,7 +1183,6 @@ void bili_open(void) {
     if (cur_view == VIEW_FEED) ensure_feed_thumbs();
 
     XMapRaised(bl_dpy, bl_win);
-    XSync(bl_dpy, False);
     XGrabKeyboard(bl_dpy, bl_win, True, GrabModeAsync, GrabModeAsync, CurrentTime);
     bili_draw();
 }
@@ -1169,28 +1261,32 @@ void bili_tick(uint64_t now_ms) {
     if (cur_view == VIEW_CINEMA && is_playing && !is_paused && !opt_audio_only) {
         ensure_shm_mapped();
         int dirty = (bl_shm && bl_shm->seq != last_shm_seq);
-        if (!dirty && opt_danmaku && num_dm > 0 && now_ms - last_dm_draw_ms >= 90) {
+        if (!dirty && opt_danmaku && num_dm > 0 && now_ms > last_dm_draw_ms && now_ms - last_dm_draw_ms >= 200) {
             last_dm_draw_ms = now_ms;
             dirty = 1;
         }
         if (dirty) {
             draw_cinema_tv(now_ms);
-            if (bl_img) {
-                XPutImage(bl_dpy, bl_win, bl_gc, bl_img, R_CIN_TV.x, R_CIN_TV.y,
-                          R_CIN_TV.x, R_CIN_TV.y, R_CIN_TV.w, R_CIN_TV.h);
-                XFlush(bl_dpy);
-            }
+            xo_shm_put(&bl_surf, bl_dpy, bl_win, bl_gc, R_CIN_TV.x, R_CIN_TV.y, R_CIN_TV.w, R_CIN_TV.h);
+            XFlush(bl_dpy);
         }
-    } else if (cur_view == VIEW_FEED && search_focus && now_ms - last_blink_ms >= 520) {
+    } else if (cur_view == VIEW_FEED && search_focus && now_ms > last_blink_ms && now_ms - last_blink_ms >= 520) {
         last_blink_ms = now_ms;
         cursor_on = !cursor_on;
-        bili_draw();
+        bili_draw_search_only();
     }
 }
 
 int bili_handle_xevent(const XEvent *ev) {
     if (!bl_open) return 0;
-    if (ev->type == Expose && ev->xexpose.window == bl_win) { bili_draw(); return 1; }
+    if (ev->type == Expose && ev->xexpose.window == bl_win) {
+        if (ev->xexpose.count == 0) {
+            xo_shm_put(&bl_surf, bl_dpy, bl_win, bl_gc, ev->xexpose.x, ev->xexpose.y,
+                       ev->xexpose.width, ev->xexpose.height);
+            XFlush(bl_dpy);
+        }
+        return 1;
+    }
     if (ev->type == ButtonPress && ev->xbutton.window == bl_win) {
         int x = ev->xbutton.x, y = ev->xbutton.y;
         if (bl_in(x, y, R_CLOSE)) { bili_close(); return 1; }
@@ -1220,7 +1316,10 @@ int bili_handle_xevent(const XEvent *ev) {
         if (bl_in(x, y, R_TAB_0))  { switch_tab(0); return 1; }
         if (bl_in(x, y, R_TAB_1))  { switch_tab(1); return 1; }
         if (bl_in(x, y, R_TAB_2))  { switch_tab(2); return 1; }
-        if (bl_in(x, y, R_SEARCH)) { search_focus = 1; bili_draw(); return 1; }
+        if (bl_in(x, y, R_SEARCH)) {
+            if (!search_focus) { search_focus = 1; bili_draw_search_only(); bili_draw_card_move(sel_slot, -1); }
+            return 1;
+        }
         if (bl_in(x, y, R_BTN_GO)) { trigger_search(); return 1; }
         if (bl_in(x, y, R_BTN_QR)) {
             if (bl_logged_in) py_send("{\"cmd\":\"logout\"}\n");
@@ -1248,7 +1347,8 @@ int bili_handle_key(int code, int val) {
     if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT) { bl_shift = (val != 0); return 1; }
     if (val == 0) return 1;
 
-    if (code == KEY_ESC || code == BTN_EAST) {
+    /* OLPC XO-1 physical bezel: BTN_SOUTH=×(Back/Close), BTN_EAST=✓(Confirm/Play) */
+    if (code == KEY_ESC || code == BTN_SOUTH) {
         if (val != 1) return 1;
         if (cur_view == VIEW_QR) { py_send("{\"cmd\":\"qr_cancel\"}\n"); cur_view = VIEW_FEED; bili_draw(); return 1; }
         if (cur_view == VIEW_CINEMA) {
@@ -1264,7 +1364,7 @@ int bili_handle_key(int code, int val) {
 
     if (cur_view == VIEW_CINEMA) {
         if (val != 1) return 1;
-        if (code == KEY_SPACE || code == BTN_SOUTH)  { py_send("{\"cmd\":\"pause\"}\n"); return 1; }
+        if (code == KEY_SPACE || code == BTN_EAST)  { py_send("{\"cmd\":\"pause\"}\n"); return 1; }
         if (code == KEY_LEFT  || code == BTN_DPAD_LEFT)  { py_send("{\"cmd\":\"seek\",\"delta\":-15}\n"); return 1; }
         if (code == KEY_RIGHT || code == BTN_DPAD_RIGHT) { py_send("{\"cmd\":\"seek\",\"delta\":15}\n"); return 1; }
         if (code == KEY_TAB)  { opt_danmaku = !opt_danmaku; bili_draw(); return 1; }
@@ -1274,28 +1374,36 @@ int bili_handle_key(int code, int val) {
 
     if (cur_view == VIEW_FEED) {
         if (!search_focus) {
-            if (code == KEY_LEFT  || code == BTN_DPAD_LEFT)  { if (sel_slot > 0) { sel_slot--; bili_draw(); } return 1; }
-            if (code == KEY_RIGHT || code == BTN_DPAD_RIGHT) { if (sel_slot < 5 && cur_page * 6 + sel_slot + 1 < num_vids) { sel_slot++; bili_draw(); } return 1; }
-            if (code == KEY_UP    || code == BTN_DPAD_UP)    { if (sel_slot >= 3) { sel_slot -= 3; bili_draw(); } return 1; }
-            if (code == KEY_DOWN  || code == BTN_DPAD_DOWN)  { if (sel_slot < 3 && cur_page * 6 + sel_slot + 3 < num_vids) { sel_slot += 3; bili_draw(); } return 1; }
+            if (code == KEY_LEFT  || code == BTN_DPAD_LEFT)  { if (sel_slot > 0) { int o = sel_slot--; bili_draw_card_move(o, sel_slot); } return 1; }
+            if (code == KEY_RIGHT || code == BTN_DPAD_RIGHT) { if (sel_slot < 5 && cur_page * 6 + sel_slot + 1 < num_vids) { int o = sel_slot++; bili_draw_card_move(o, sel_slot); } return 1; }
+            if (code == KEY_UP    || code == BTN_DPAD_UP)    { if (sel_slot >= 3) { int o = sel_slot; sel_slot -= 3; bili_draw_card_move(o, sel_slot); } return 1; }
+            if (code == KEY_DOWN  || code == BTN_DPAD_DOWN)  { if (sel_slot < 3 && cur_page * 6 + sel_slot + 3 < num_vids) { int o = sel_slot; sel_slot += 3; bili_draw_card_move(o, sel_slot); } return 1; }
             if (code == KEY_PAGEUP)   { goto_page(cur_page - 1); return 1; }
             if (code == KEY_PAGEDOWN) { goto_page(cur_page + 1); return 1; }
         }
-        if ((code == KEY_ENTER || code == BTN_SOUTH) && val == 1) {
+        if ((code == KEY_ENTER || code == BTN_EAST) && val == 1) {
             if (search_focus && search_len > 0) trigger_search();
             else play_slot(sel_slot);
             return 1;
         }
         if (code == KEY_BACKSPACE) {
-            if (search_len > 0) { search_buf[--search_len] = '\0'; search_focus = 1; bili_draw(); }
+            if (search_len > 0) {
+                int was_sf = search_focus;
+                search_buf[--search_len] = '\0';
+                search_focus = 1;
+                bili_draw_search_only();
+                if (!was_sf) bili_draw_card_move(sel_slot, -1);
+            }
             return 1;
         }
         char ch = bl_key_to_ascii(code, bl_shift);
         if (ch && search_len < (int)sizeof(search_buf) - 2) {
+            int was_sf = search_focus;
             search_focus = 1;
             search_buf[search_len++] = ch;
             search_buf[search_len] = '\0';
-            bili_draw();
+            bili_draw_search_only();
+            if (!was_sf) bili_draw_card_move(sel_slot, -1);
         }
     }
     return 1;

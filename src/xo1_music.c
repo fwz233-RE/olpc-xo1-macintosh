@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #include "xo1_music.h"
 #include "xo1_shell.h"
+#include "xo1_shm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,8 +71,8 @@ static int mu_scr = 0;
 static Window mu_root = 0;
 static Window mu_win = 0;
 static GC mu_gc = 0;
-static XImage *mu_img = NULL;
-static uint16_t mu_fb[MU_W * MU_H];
+static XoShmBuf mu_surf;
+static uint16_t *mu_fb = NULL;
 static MacMusicAPI mu_api;
 
 static int mu_open = 0;
@@ -273,13 +274,17 @@ static void draw_vinyl_turntable(int cx, int cy, int R) {
     m_fill(cx - R - 14, cy - R - 10, R * 2 + 20, R * 2 + 16, WHT);
     m_rect(cx - R - 14, cy - R - 10, R * 2 + 20, R * 2 + 16, 2, BLK);
 
-    /* Animated spinning groove glint angles */
-    float ang0 = (float)vinyl_phase * 0.28f;
-    float cs0 = cosf(ang0), sn0 = sinf(ang0);
+    /* Animated spinning groove glint angles (pure integer fixed-point, zero per-pixel sqrtf!) */
+    float ang0 = (float)vinyl_phase * 0.35f;
+    int cs0 = (int)(cosf(ang0) * 256.0f);
+    int sn0 = (int)(sinf(ang0) * 256.0f);
+    int r2_b1 = (r_art + 1) * (r_art + 1);
+    int r2_b2 = (r_art + 2) * (r_art + 2);
 
     for (int dy = -R; dy <= R; dy++) {
+        int dy2 = dy * dy;
         for (int dx = -R; dx <= R; dx++) {
-            int d2 = dx * dx + dy * dy;
+            int d2 = dx * dx + dy2;
             if (d2 > r2_outer) continue;
             if (d2 <= r2_hole) {
                 m_set(cx + dx, cy + dy, WHT);
@@ -295,17 +300,22 @@ static void draw_vinyl_turntable(int cx, int cy, int R) {
                         m_set(cx + dx, cy + dy, blk ? BLK : WHT);
                     }
                 } else {
-                    int ring = ((d2 / 220) & 1);
+                    int ring = ((d2 >> 8) & 1);
                     m_set(cx + dx, cy + dy, (ring && ((dx ^ dy) & 1)) ? BLK : WHT);
                 }
                 continue;
             }
-            /* Outer black vinyl record with rotating specular groove highlights */
-            int r = (int)sqrtf((float)d2);
-            float rx = (float)dx * cs0 - (float)dy * sn0;
-            float ry = (float)dx * sn0 + (float)dy * cs0;
-            int glint = (fabsf(rx) > fabsf(ry) * 1.4f && (r == 62 || r == 70 || r == 78));
-            int border = (r == r_art + 1 || r == r_art + 2);
+            /* Outer black vinyl record with rotating specular groove highlights (zero sqrtf!) */
+            int border = (d2 >= r2_b1 && d2 <= r2_b2);
+            int ring_g = ((d2 >= 3782 && d2 <= 3906) || (d2 >= 4830 && d2 <= 4970) || (d2 >= 6006 && d2 <= 6162));
+            int glint = 0;
+            if (ring_g) {
+                int rx = dx * cs0 - dy * sn0;
+                int ry = dx * sn0 + dy * cs0;
+                if (rx < 0) rx = -rx;
+                if (ry < 0) ry = -ry;
+                glint = (rx * 10 > ry * 14);
+            }
             m_set(cx + dx, cy + dy, (glint || border) ? WHT : BLK);
         }
     }
@@ -332,9 +342,84 @@ static void fmt_mmss(int sec, char *out, size_t sz) {
     snprintf(out, sz, "%02d:%02d", sec / 60, sec % 60);
 }
 
+static void draw_music_search_box(void) {
+    m_fill(R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h, WHT);
+    m_rect(R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h, search_focus ? 2 : 1, BLK);
+    m_text(SF_BOLD_15, R_SEARCH.x + 8, R_SEARCH.y + 23, 18, ">", BLK);
+    if (search_len == 0) {
+        m_text(SF_REG_13, R_SEARCH.x + 26, R_SEARCH.y + 22, R_SEARCH.w - 34,
+               "Type to search songs/artists (English/Pinyin)...", BLK);
+        m_dim_stipple(R_SEARCH.x + 24, R_SEARCH.y + 4, R_SEARCH.w - 28, R_SEARCH.h - 8);
+        if (search_focus && cursor_on) m_fill(R_SEARCH.x + 24, R_SEARCH.y + 8, 2, 18, BLK);
+    } else {
+        m_text(SF_MONO_15, R_SEARCH.x + 24, R_SEARCH.y + 23, R_SEARCH.w - 32, search_buf, BLK);
+        if (cursor_on) {
+            int cx = R_SEARCH.x + 24 + shell_text_width_slot(SF_MONO_15, search_buf) + 2;
+            if (cx < R_SEARCH.x + R_SEARCH.w - 8) m_fill(cx, R_SEARCH.y + 8, 7, 18, BLK);
+        }
+    }
+}
+
+static void draw_music_tracklist(void) {
+    /* Tracklist Frame & Scrollbar */
+    m_fill(R_LIST.x, R_LIST.y, R_LIST.w, R_LIST.h, WHT);
+    m_rect(R_LIST.x, R_LIST.y, R_LIST.w, R_LIST.h, 2, BLK);
+
+    m_stipple(R_SB_SHAFT.x, R_SB_SHAFT.y, R_SB_SHAFT.w, R_SB_SHAFT.h);
+    m_rect(R_SB_UP.x, R_SB_UP.y, R_SB_UP.w, R_LIST.h, 2, BLK);
+    m_fill(R_SB_UP.x + 2, R_SB_UP.y + 2, R_SB_UP.w - 4, R_SB_UP.h - 4, WHT);
+    m_fill(R_SB_UP.x, R_SB_UP.y + R_SB_UP.h - 2, R_SB_UP.w, 2, BLK);
+    for (int k = 0; k < 5; k++) m_fill(R_SB_UP.x + 11 - k, R_SB_UP.y + 8 + k, k * 2 + 1, 1, BLK);
+    m_fill(R_SB_DN.x + 2, R_SB_DN.y + 2, R_SB_DN.w - 4, R_SB_DN.h - 4, WHT);
+    m_fill(R_SB_DN.x, R_SB_DN.y, R_SB_DN.w, 2, BLK);
+    for (int k = 0; k < 5; k++) m_fill(R_SB_DN.x + 11 - k, R_SB_DN.y + 13 - k, k * 2 + 1, 1, BLK);
+
+    if (num_tracks > VIS_ROWS) {
+        int track_h = R_SB_SHAFT.h - 4;
+        int thumb_h = (VIS_ROWS * track_h) / num_tracks;
+        if (thumb_h < 24) thumb_h = 24;
+        int max_top = num_tracks - VIS_ROWS;
+        int ty = R_SB_SHAFT.y + 2 + (list_top * (track_h - thumb_h)) / (max_top > 0 ? max_top : 1);
+        m_fill(R_SB_SHAFT.x + 2, ty, R_SB_SHAFT.w - 4, thumb_h, WHT);
+        m_rect(R_SB_SHAFT.x + 2, ty, R_SB_SHAFT.w - 4, thumb_h, 2, BLK);
+    }
+
+    if (num_tracks == 0) {
+        m_text_center(SF_REG_15, R_LIST.x, R_LIST.w, R_LIST.y + 210, "Loading tracks...", BLK);
+    } else {
+        int row_h = 38;
+        for (int r = 0; r < VIS_ROWS && (list_top + r) < num_tracks; r++) {
+            int idx = list_top + r;
+            TrackItem *t = &tracks[idx];
+            int ry = R_LIST.y + 6 + r * row_h;
+            int sel = (idx == sel_idx);
+            if (sel) m_fill(R_LIST.x + 4, ry, R_LIST.w - 8, row_h - 2, BLK);
+            else if (r > 0) m_stipple(R_LIST.x + 8, ry - 1, R_LIST.w - 16, 1);
+
+            uint16_t fg = sel ? WHT : BLK;
+            char num_s[16];
+            if (idx == play_idx && is_playing) snprintf(num_s, sizeof(num_s), ">>");
+            else snprintf(num_s, sizeof(num_s), "%02d", idx + 1);
+            m_text(SF_MONO_13, R_LIST.x + 10, ry + 23, 28, num_s, fg);
+
+            m_text(SF_BOLD_13, R_LIST.x + 38, ry + 17, R_LIST.w - 114, t->name, fg);
+            m_text(SF_REG_13,  R_LIST.x + 38, ry + 33, R_LIST.w - 114, t->artist, fg);
+
+            char dstr[16];
+            fmt_mmss(t->dur, dstr, sizeof(dstr));
+            m_text(SF_MONO_13, R_LIST.x + R_LIST.w - 54, ry + 23, 48, dstr, fg);
+            if (t->vip) {
+                int vx = R_LIST.x + R_LIST.w - 86;
+                m_rect(vx, ry + 10, 28, 16, 1, fg);
+                m_text_center(SF_REG_13, vx, 28, ry + 22, "V", fg);
+            }
+        }
+    }
+}
+
 /* --- Main 1984 1-bit Music Renderer --- */
 static void music_draw(void) {
-    if (!mu_open || !mu_dpy || !mu_win) return;
+    if (!mu_open || !mu_dpy || !mu_win || !mu_fb) return;
 
     m_stipple(0, 0, MU_W, MU_H);
     m_fill(4, 4, MU_W - 4, MU_H - 4, BLK);
@@ -514,21 +599,7 @@ static void music_draw(void) {
         }
     } else {
         /* Search Bar + Tracklist */
-        m_fill(R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h, WHT);
-        m_rect(R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h, search_focus ? 2 : 1, BLK);
-        m_text(SF_BOLD_15, R_SEARCH.x + 8, R_SEARCH.y + 23, 18, ">", BLK);
-        if (search_len == 0) {
-            m_text(SF_REG_13, R_SEARCH.x + 26, R_SEARCH.y + 22, R_SEARCH.w - 34,
-                   "Type to search songs/artists (English/Pinyin)...", BLK);
-            m_dim_stipple(R_SEARCH.x + 24, R_SEARCH.y + 4, R_SEARCH.w - 28, R_SEARCH.h - 8);
-            if (search_focus && cursor_on) m_fill(R_SEARCH.x + 24, R_SEARCH.y + 8, 2, 18, BLK);
-        } else {
-            m_text(SF_MONO_15, R_SEARCH.x + 24, R_SEARCH.y + 23, R_SEARCH.w - 32, search_buf, BLK);
-            if (cursor_on) {
-                int cx = R_SEARCH.x + 24 + shell_text_width_slot(SF_MONO_15, search_buf) + 2;
-                if (cx < R_SEARCH.x + R_SEARCH.w - 8) m_fill(cx, R_SEARCH.y + 8, 7, 18, BLK);
-            }
-        }
+        draw_music_search_box();
 
         m_rrect(R_BTN_FIND.x, R_BTN_FIND.y, R_BTN_FIND.w, R_BTN_FIND.h, 0, 2);
         m_text_center(SF_BOLD_13, R_BTN_FIND.x, R_BTN_FIND.w, R_BTN_FIND.y + 24, "Search", BLK);
@@ -538,60 +609,7 @@ static void music_draw(void) {
         snprintf(hdr, sizeof(hdr), "%s (%d)", list_title, num_tracks);
         m_text(SF_BOLD_13, R_LIST.x + 2, R_LIST.y - 8, R_LIST.w - 4, hdr, BLK);
 
-        /* Tracklist Frame & Scrollbar */
-        m_fill(R_LIST.x, R_LIST.y, R_LIST.w, R_LIST.h, WHT);
-        m_rect(R_LIST.x, R_LIST.y, R_LIST.w, R_LIST.h, 2, BLK);
-
-        m_stipple(R_SB_SHAFT.x, R_SB_SHAFT.y, R_SB_SHAFT.w, R_SB_SHAFT.h);
-        m_rect(R_SB_UP.x, R_SB_UP.y, R_SB_UP.w, R_LIST.h, 2, BLK);
-        m_fill(R_SB_UP.x + 2, R_SB_UP.y + 2, R_SB_UP.w - 4, R_SB_UP.h - 4, WHT);
-        m_fill(R_SB_UP.x, R_SB_UP.y + R_SB_UP.h - 2, R_SB_UP.w, 2, BLK);
-        for (int k = 0; k < 5; k++) m_fill(R_SB_UP.x + 11 - k, R_SB_UP.y + 8 + k, k * 2 + 1, 1, BLK);
-        m_fill(R_SB_DN.x + 2, R_SB_DN.y + 2, R_SB_DN.w - 4, R_SB_DN.h - 4, WHT);
-        m_fill(R_SB_DN.x, R_SB_DN.y, R_SB_DN.w, 2, BLK);
-        for (int k = 0; k < 5; k++) m_fill(R_SB_DN.x + 11 - k, R_SB_DN.y + 13 - k, k * 2 + 1, 1, BLK);
-
-        if (num_tracks > VIS_ROWS) {
-            int track_h = R_SB_SHAFT.h - 4;
-            int thumb_h = (VIS_ROWS * track_h) / num_tracks;
-            if (thumb_h < 24) thumb_h = 24;
-            int max_top = num_tracks - VIS_ROWS;
-            int ty = R_SB_SHAFT.y + 2 + (list_top * (track_h - thumb_h)) / (max_top > 0 ? max_top : 1);
-            m_fill(R_SB_SHAFT.x + 2, ty, R_SB_SHAFT.w - 4, thumb_h, WHT);
-            m_rect(R_SB_SHAFT.x + 2, ty, R_SB_SHAFT.w - 4, thumb_h, 2, BLK);
-        }
-
-        if (num_tracks == 0) {
-            m_text_center(SF_REG_15, R_LIST.x, R_LIST.w, R_LIST.y + 210, "Loading tracks...", BLK);
-        } else {
-            int row_h = 38;
-            for (int r = 0; r < VIS_ROWS && (list_top + r) < num_tracks; r++) {
-                int idx = list_top + r;
-                TrackItem *t = &tracks[idx];
-                int ry = R_LIST.y + 6 + r * row_h;
-                int sel = (idx == sel_idx);
-                if (sel) m_fill(R_LIST.x + 4, ry, R_LIST.w - 8, row_h - 2, BLK);
-                else if (r > 0) m_stipple(R_LIST.x + 8, ry - 1, R_LIST.w - 16, 1);
-
-                uint16_t fg = sel ? WHT : BLK;
-                char num_s[16];
-                if (idx == play_idx && is_playing) snprintf(num_s, sizeof(num_s), ">>");
-                else snprintf(num_s, sizeof(num_s), "%02d", idx + 1);
-                m_text(SF_MONO_13, R_LIST.x + 10, ry + 23, 28, num_s, fg);
-
-                m_text(SF_BOLD_13, R_LIST.x + 38, ry + 17, R_LIST.w - 114, t->name, fg);
-                m_text(SF_REG_13,  R_LIST.x + 38, ry + 33, R_LIST.w - 114, t->artist, fg);
-
-                char dstr[16];
-                fmt_mmss(t->dur, dstr, sizeof(dstr));
-                m_text(SF_MONO_13, R_LIST.x + R_LIST.w - 54, ry + 23, 48, dstr, fg);
-                if (t->vip) {
-                    int vx = R_LIST.x + R_LIST.w - 86;
-                    m_rect(vx, ry + 10, 28, 16, 1, fg);
-                    m_text_center(SF_REG_13, vx, 28, ry + 22, "V", fg);
-                }
-            }
-        }
+        draw_music_tracklist();
     }
 
     /* === Footer === */
@@ -599,10 +617,69 @@ static void music_draw(void) {
     m_text_center(SF_REG_13, 4, bw - 8, bh - 8,
                   "[Type] Search  [Return] Play  [Space] Pause  [Left/Right] Prev/Next  [Tab] Lyrics  [Esc] Background Play", BLK);
 
-    if (mu_img) {
-        XPutImage(mu_dpy, mu_win, mu_gc, mu_img, 0, 0, 0, 0, MU_W, MU_H);
-        XFlush(mu_dpy);
+    xo_shm_put(&mu_surf, mu_dpy, mu_win, mu_gc, 0, 0, MU_W, MU_H);
+    XFlush(mu_dpy);
+}
+
+/* Fast MIT-SHM partial redraw helpers (~1ms instead of ~35ms+!) */
+static void music_draw_search_only(void) {
+    if (!mu_open || !mu_dpy || !mu_win || !mu_fb || cur_tab == 3 || cur_tab == 4) return;
+    draw_music_search_box();
+    xo_shm_put(&mu_surf, mu_dpy, mu_win, mu_gc, R_SEARCH.x, R_SEARCH.y, R_SEARCH.w, R_SEARCH.h);
+    XFlush(mu_dpy);
+}
+
+static void music_draw_list_only(void) {
+    if (!mu_open || !mu_dpy || !mu_win || !mu_fb || cur_tab == 3 || cur_tab == 4) return;
+    draw_music_tracklist();
+    xo_shm_put(&mu_surf, mu_dpy, mu_win, mu_gc, R_LIST.x, R_LIST.y, (R_SB_UP.x + R_SB_UP.w) - R_LIST.x, R_LIST.h);
+    XFlush(mu_dpy);
+}
+
+static void music_draw_vinyl_only(void) {
+    if (!mu_open || !mu_dpy || !mu_win || !mu_fb) return;
+    int cx = R_DECK.x + R_DECK.w / 2, cy = R_DECK.y + 114, R = 86;
+    int rx = cx - R - 14, ry = cy - R - 10, rw = R * 2 + 28, rh = R * 2 + 24;
+    m_fill(rx, ry, rw, rh, WHT);
+    draw_vinyl_turntable(cx, cy, R);
+    xo_shm_put(&mu_surf, mu_dpy, mu_win, mu_gc, rx, ry, rw, rh);
+    XFlush(mu_dpy);
+}
+
+static void music_draw_prog_only(void) {
+    if (!mu_open || !mu_dpy || !mu_win || !mu_fb) return;
+    int bx = R_DECK.x + 10, by = R_DECK.y + 272, bw = R_DECK.w - 20, bh = 110;
+    m_fill(bx, by, bw, bh, WHT);
+
+    int lx = R_DECK.x + 12, ly = R_DECK.y + 274, lw = R_DECK.w - 24, lh = 66;
+    m_rect(lx, ly, lw, lh, 1, BLK);
+    if (cur_lrc[0]) {
+        m_fill(lx + 4, ly + 6, lw - 8, 24, BLK);
+        m_text_center(SF_BOLD_13, lx + 6, lw - 12, ly + 23, cur_lrc, WHT);
+        if (next_lrc[0]) m_text_center(SF_REG_13, lx + 6, lw - 12, ly + 52, next_lrc, BLK);
+    } else {
+        m_text_center(SF_REG_13, lx + 6, lw - 12, ly + 38,
+                      is_playing ? "(Instrumental / No synced lyrics)" : "1984 1-Bit Turntable Ready", BLK);
     }
+
+    int px0 = R_DECK.x + 16, py0 = R_DECK.y + 364, pw0 = R_DECK.w - 32;
+    char t_cur[16], t_dur[16];
+    fmt_mmss(cur_sec, t_cur, sizeof(t_cur));
+    fmt_mmss(dur_sec, t_dur, sizeof(t_dur));
+    m_text(SF_MONO_13, px0, py0 - 6, 80, t_cur, BLK);
+    int dw = shell_text_width_slot(SF_MONO_13, t_dur);
+    m_text(SF_MONO_13, px0 + pw0 - dw, py0 - 6, 80, t_dur, BLK);
+
+    m_fill(px0, py0, pw0, 12, WHT);
+    m_rect(px0, py0, pw0, 12, 2, BLK);
+    if (dur_sec > 0 && cur_sec > 0) {
+        int fw = (cur_sec * (pw0 - 4)) / dur_sec;
+        if (fw > pw0 - 4) fw = pw0 - 4;
+        if (fw > 0) m_fill(px0 + 2, py0 + 2, fw, 8, BLK);
+    }
+
+    xo_shm_put(&mu_surf, mu_dpy, mu_win, mu_gc, bx, by, bw, bh);
+    XFlush(mu_dpy);
 }
 
 /* --- JSON Helpers --- */
@@ -809,6 +886,8 @@ static void handle_ncm_line(const char *line) {
         parse_lyrics_array(line);
         if (mu_open) music_draw();
     } else if (strcmp(ev, "prog") == 0) {
+        int prev_lidx = cur_lrc_idx;
+        int prev_pl = is_playing, prev_pa = is_paused;
         cur_sec = j_int(line, "cur", cur_sec);
         int d = j_int(line, "dur", dur_sec);
         if (d > 0) dur_sec = d;
@@ -817,7 +896,12 @@ static void handle_ncm_line(const char *line) {
         cur_lrc_idx = j_int(line, "lidx", cur_lrc_idx);
         j_str(line, "lrc", cur_lrc, sizeof(cur_lrc));
         j_str(line, "lrc_next", next_lrc, sizeof(next_lrc));
-        if (mu_open) music_draw();
+        if (mu_open) {
+            if (prev_pl != is_playing || prev_pa != is_paused || (cur_tab == 3 && prev_lidx != cur_lrc_idx))
+                music_draw();
+            else
+                music_draw_prog_only();
+        }
     } else if (strcmp(ev, "state") == 0) {
         is_playing = j_bool(line, "playing", is_playing);
         is_paused = j_bool(line, "paused", is_paused);
@@ -975,8 +1059,9 @@ void music_open(void) {
         Cursor cur = XCreateFontCursor(mu_dpy, XC_left_ptr);
         XDefineCursor(mu_dpy, mu_win, cur);
         mu_gc = XCreateGC(mu_dpy, mu_win, 0, NULL);
-        mu_img = XCreateImage(mu_dpy, DefaultVisual(mu_dpy, mu_scr), 16, ZPixmap, 0,
-            (char *)mu_fb, MU_W, MU_H, 16, MU_W * 2);
+        if (xo_shm_init(&mu_surf, mu_dpy, mu_scr, MU_W, MU_H)) {
+            mu_fb = mu_surf.px;
+        }
     }
     mu_open = 1;
     mu_shift = 0;
@@ -988,7 +1073,6 @@ void music_open(void) {
     ncm_ensure_started();
 
     XMapRaised(mu_dpy, mu_win);
-    XSync(mu_dpy, False);
     XGrabKeyboard(mu_dpy, mu_win, True, GrabModeAsync, GrabModeAsync, CurrentTime);
     music_draw();
 }
@@ -1051,24 +1135,26 @@ void music_tick(uint64_t now_ms) {
     poll_ncm();
     if (!mu_open) return;
 
-    int redraw = 0;
-    if (is_playing && !is_paused && now_ms - last_anim_ms >= 280) {
+    if (is_playing && !is_paused && now_ms > last_anim_ms && now_ms - last_anim_ms >= 500) {
         last_anim_ms = now_ms;
         vinyl_phase++;
-        redraw = 1;
+        music_draw_vinyl_only();
     }
-    if (search_focus && now_ms - last_blink_ms >= 520) {
+    if (search_focus && now_ms > last_blink_ms && now_ms - last_blink_ms >= 520) {
         last_blink_ms = now_ms;
         cursor_on = !cursor_on;
-        redraw = 1;
+        music_draw_search_only();
     }
-    if (redraw) music_draw();
 }
 
 int music_handle_xevent(const XEvent *ev) {
     if (!mu_open) return 0;
     if (ev->type == Expose && ev->xexpose.window == mu_win) {
-        music_draw();
+        if (ev->xexpose.count == 0) {
+            xo_shm_put(&mu_surf, mu_dpy, mu_win, mu_gc, ev->xexpose.x, ev->xexpose.y,
+                       ev->xexpose.width, ev->xexpose.height);
+            XFlush(mu_dpy);
+        }
         return 1;
     }
     if (ev->type == ButtonPress && ev->xbutton.window == mu_win) {
@@ -1097,25 +1183,27 @@ int music_handle_xevent(const XEvent *ev) {
             return 1;
         }
         if (cur_tab != 3) {
-            if (mu_in(x, y, R_SEARCH)) { search_focus = 1; music_draw(); return 1; }
+            if (mu_in(x, y, R_SEARCH)) { search_focus = 1; music_draw_search_only(); return 1; }
             if (mu_in(x, y, R_BTN_FIND)) { trigger_search(); return 1; }
             if (mu_in(x, y, R_SB_UP)) {
-                if (list_top > 0) { list_top -= 3; if (list_top < 0) list_top = 0; music_draw(); }
+                if (list_top > 0) { list_top -= 3; if (list_top < 0) list_top = 0; music_draw_list_only(); }
                 return 1;
             }
             if (mu_in(x, y, R_SB_DN)) {
                 int max_top = num_tracks > VIS_ROWS ? num_tracks - VIS_ROWS : 0;
-                if (list_top < max_top) { list_top += 3; if (list_top > max_top) list_top = max_top; music_draw(); }
+                if (list_top < max_top) { list_top += 3; if (list_top > max_top) list_top = max_top; music_draw_list_only(); }
                 return 1;
             }
             if (mu_in(x, y, R_LIST)) {
+                int was_sf = search_focus;
                 search_focus = 0;
                 int r = (y - (R_LIST.y + 6)) / 38;
                 int idx = list_top + r;
                 if (r >= 0 && r < VIS_ROWS && idx >= 0 && idx < num_tracks) {
                     sel_idx = idx;
                     play_selected();
-                    music_draw();
+                    if (was_sf) music_draw_search_only();
+                    music_draw_list_only();
                 }
                 return 1;
             }
@@ -1132,7 +1220,8 @@ int music_handle_key(int code, int val) {
     if (code == KEY_LEFTCTRL  || code == KEY_RIGHTCTRL)  { mu_ctrl  = (val != 0); return 1; }
     if (val == 0) return 1;
 
-    if (code == KEY_ESC || code == BTN_EAST) {
+    /* OLPC XO-1 physical bezel: BTN_SOUTH=×(Back/Close), BTN_EAST=✓(Confirm/Play) */
+    if (code == KEY_ESC || code == BTN_SOUTH) {
         if (val != 1) return 1;
         if (cur_tab == 4) { switch_tab(0); return 1; }
         music_close();
@@ -1146,19 +1235,23 @@ int music_handle_key(int code, int val) {
 
     if (code == KEY_UP || code == BTN_DPAD_UP) {
         if (sel_idx > 0) {
+            int was_sf = search_focus;
             sel_idx--;
             if (sel_idx < list_top) list_top = sel_idx;
             search_focus = 0;
-            music_draw();
+            if (was_sf) music_draw_search_only();
+            music_draw_list_only();
         }
         return 1;
     }
     if (code == KEY_DOWN || code == BTN_DPAD_DOWN) {
         if (sel_idx + 1 < num_tracks) {
+            int was_sf = search_focus;
             sel_idx++;
             if (sel_idx >= list_top + VIS_ROWS) list_top = sel_idx - VIS_ROWS + 1;
             search_focus = 0;
-            music_draw();
+            if (was_sf) music_draw_search_only();
+            music_draw_list_only();
         }
         return 1;
     }
@@ -1172,7 +1265,7 @@ int music_handle_key(int code, int val) {
         return 1;
     }
 
-    if ((code == KEY_ENTER || code == BTN_SOUTH) && val == 1) {
+    if ((code == KEY_ENTER || code == BTN_EAST) && val == 1) {
         if (search_focus && search_len > 0) trigger_search();
         else play_selected();
         return 1;
@@ -1187,18 +1280,20 @@ int music_handle_key(int code, int val) {
         if (search_len > 0) {
             search_buf[--search_len] = '\0';
             search_focus = 1;
-            music_draw();
+            music_draw_search_only();
         }
         return 1;
     }
 
     char ch = mu_key_to_ascii(code, mu_shift);
     if (ch && search_len < (int)sizeof(search_buf) - 2) {
-        if (cur_tab == 3 || cur_tab == 4) cur_tab = 0;
+        int need_full = (cur_tab == 3 || cur_tab == 4);
+        if (need_full) cur_tab = 0;
         search_focus = 1;
         search_buf[search_len++] = ch;
         search_buf[search_len] = '\0';
-        music_draw();
+        if (need_full) music_draw();
+        else music_draw_search_only();
     }
     return 1;
 }

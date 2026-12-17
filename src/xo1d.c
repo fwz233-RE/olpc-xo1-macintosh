@@ -38,6 +38,7 @@
 #include <png.h>
 
 #include "xo1_font.h"
+#include "xo1_shm.h"
 #include "xo1_shell.h"
 #include "xo1_agent.h"
 #include "xo1_music.h"
@@ -129,6 +130,7 @@ static int ctl_fd = -1;
 static pid_t mac_pid = -1;
 static pid_t emu_pid = -1;
 static pid_t ss_pid = -1;
+static uint64_t ss_started_ms = 0;
 static int mac_stopped = 0;
 static int turbo_mode = 1; /* Default 8x smooth (matches -speed 3); Key 3 toggles 1x Classic <-> 8x Smooth */
 static int cur_orient = 0; /* 0=0 deg Land, 1=90 CCW Port, 2=180 Flipped Land, 3=270 CW Port */
@@ -186,6 +188,113 @@ static Window cam_win = 0;
 #define CAM_WIN_H 544
 static uint8_t cam_win_bits[(CAM_WIN_W / 8) * CAM_WIN_H];
 static XImage *cam_win_img = NULL;
+
+/* Full-screen 1200x900 X11 backdrop behind floating 1984 popups (Assistant/Music/Bili/Camera).
+ * Mini vMac blits directly to /dev/fb0 (bypassing Xorg's ShadowFB), so XCopyArea(root_win) is black.
+ * Instead:
+ *  - From live Mac desktop (capture_live_fb=1): strided even-row /dev/fb0 mmap capture (600x450, ~100ms)
+ *    + 2x pixel-doubled MIT-SHM strip upload into server-side Pixmap (~15ms, 144KB RAM).
+ *  - From Host Shell (capture_live_fb=0): reuses already-cached 600x450 mac_thumb (~15ms, 0 /dev/fb0 reads!).
+ *  - Fallback: authentic 1984 2x2 50% stipple pixmap. */
+static Window backdrop_win = 0;
+static Pixmap backdrop_stipple_pm = 0;
+static Pixmap backdrop_snap_pm = 0;
+static GC     backdrop_put_gc = 0;
+static XoShmBuf backdrop_strip_shm;
+static int    backdrop_strip_ready = 0;
+static int    backdrop_have_snap = 0;
+static int    backdrop_visible = 0;
+
+static void hide_toast(void);
+
+static void backdrop_ensure(void) {
+    if (backdrop_win || !dpy) return;
+    unsigned depth = (unsigned)DefaultDepth(dpy, scr_num);
+    static const char pat_bits[2] = { 0x01, 0x02 }; /* Authentic 1984 50% gray desktop stipple */
+    backdrop_stipple_pm = XCreatePixmapFromBitmapData(dpy, root_win, (char *)pat_bits, 2, 2,
+        black_px, white_px, depth);
+    backdrop_snap_pm = XCreatePixmap(dpy, root_win, 1200, 900, depth);
+    backdrop_put_gc = XCreateGC(dpy, backdrop_snap_pm, 0, NULL);
+    XSetWindowAttributes a;
+    a.override_redirect = True;
+    a.background_pixmap = backdrop_stipple_pm ? backdrop_stipple_pm : None;
+    a.background_pixel = white_px;
+    a.event_mask = ButtonPressMask;
+    unsigned long mask = CWOverrideRedirect | CWEventMask | (backdrop_stipple_pm ? CWBackPixmap : CWBackPixel);
+    backdrop_win = XCreateWindow(dpy, root_win, 0, 0, 1200, 900, 0,
+        CopyFromParent, InputOutput, CopyFromParent, mask, &a);
+    Cursor cur = XCreateFontCursor(dpy, XC_left_ptr);
+    XDefineCursor(dpy, backdrop_win, cur);
+}
+
+static int backdrop_upload_thumb(const uint16_t *thumb) {
+    if (!thumb || !backdrop_snap_pm) return 0;
+    const int STRIP_H = 60; /* 900 / 60 = 15 strips, 1200*60*2 = 144KB */
+    if (!backdrop_strip_ready) {
+        if (!xo_shm_init(&backdrop_strip_shm, dpy, scr_num, 1200, STRIP_H)) return 0;
+        backdrop_strip_ready = 1;
+    }
+    for (int sy0 = 0; sy0 < 450; sy0 += STRIP_H / 2) {
+        for (int r = 0; r < STRIP_H / 2; r++) {
+            const uint16_t *src = thumb + (sy0 + r) * 600;
+            uint32_t *d0 = (uint32_t *)(backdrop_strip_shm.px + (r * 2) * 1200);
+            uint32_t *d1 = (uint32_t *)(backdrop_strip_shm.px + (r * 2 + 1) * 1200);
+            for (int x = 0; x < 600; x++) {
+                uint32_t v = src[x];
+                uint32_t pair = v | (v << 16);
+                d0[x] = pair;
+                d1[x] = pair;
+            }
+        }
+        if (backdrop_strip_shm.is_shm) {
+            XShmPutImage(dpy, backdrop_snap_pm, backdrop_put_gc, backdrop_strip_shm.img,
+                         0, 0, 0, sy0 * 2, 1200, STRIP_H, False);
+        } else {
+            XPutImage(dpy, backdrop_snap_pm, backdrop_put_gc, backdrop_strip_shm.img,
+                      0, 0, 0, sy0 * 2, 1200, STRIP_H);
+        }
+        XSync(dpy, False);
+    }
+    return 1;
+}
+
+static void backdrop_show(int capture_live_fb) {
+    if (!dpy || backdrop_visible) return;
+    backdrop_ensure();
+    Pixmap use_pm = backdrop_stipple_pm;
+    if (capture_live_fb && backdrop_snap_pm) {
+        hide_toast();
+        const uint16_t *thumb = shell_capture_mac_thumb();
+        if (thumb && backdrop_upload_thumb(thumb)) {
+            backdrop_have_snap = 1;
+            use_pm = backdrop_snap_pm;
+        }
+    } else if (!capture_live_fb && backdrop_snap_pm) {
+        const uint16_t *thumb = shell_get_mac_thumb();
+        if (thumb && backdrop_upload_thumb(thumb)) {
+            backdrop_have_snap = 1;
+            use_pm = backdrop_snap_pm;
+        } else if (backdrop_have_snap) {
+            use_pm = backdrop_snap_pm;
+        }
+    }
+    if (use_pm) {
+        XSetWindowBackgroundPixmap(dpy, backdrop_win, use_pm);
+        XClearWindow(dpy, backdrop_win);
+    }
+    XMapRaised(dpy, backdrop_win);
+    XFlush(dpy);
+    backdrop_visible = 1;
+}
+
+static void backdrop_hide(void) {
+    if (!dpy || !backdrop_visible) return;
+    if (backdrop_win) {
+        XUnmapWindow(dpy, backdrop_win);
+        XSync(dpy, False);
+    }
+    backdrop_visible = 0;
+}
 
 /* --- IPC to Mini vMac --- */
 static void mac_send(const char *fmt, ...) {
@@ -323,7 +432,7 @@ static void dcon_step_bright(int delta) {
         sysfs_write_str(DCON_MONO_PATH, "1\n");
     }
     if (shell_is_open()) {
-        shell_redraw();
+        shell_redraw_hw();
         return;
     }
     char vtxt[32];
@@ -343,7 +452,7 @@ static void toggle_epaper_mode(void) {
         else if (epaper_saved_bright <= 0) epaper_saved_bright = 12;
         sysfs_write_str(DCON_BRIGHT_PATH, "0\n");
         sysfs_write_str(DCON_MONO_PATH, "1\n");
-        if (shell_is_open()) shell_redraw();
+        if (shell_is_open()) shell_redraw_hw();
         else show_toast("E-Paper Mode: ON (Reflective)", 1400);
     } else {
         int target = (epaper_saved_bright >= 1 && epaper_saved_bright <= 15) ? epaper_saved_bright : 12;
@@ -351,7 +460,7 @@ static void toggle_epaper_mode(void) {
         snprintf(s, sizeof(s), "%d\n", target);
         sysfs_write_str(DCON_MONO_PATH, "0\n");
         sysfs_write_str(DCON_BRIGHT_PATH, s);
-        if (shell_is_open()) shell_redraw();
+        if (shell_is_open()) shell_redraw_hw();
         else {
             char msg[96];
             snprintf(msg, sizeof(msg), "Backlight Mode: ON (%d/15)", target);
@@ -370,7 +479,7 @@ static void step_volume(int delta) {
     snprintf(cmd, sizeof(cmd), "amixer -q sset Master %d%% unmute", cur_vol);
     run_bg(cmd);
     if (shell_is_open()) {
-        shell_redraw();
+        shell_redraw_hw();
         return;
     }
     char vtxt[24];
@@ -626,9 +735,10 @@ static void cam_close_viewfinder(void) {
         cam_fd = -1;
     }
     if (cam_win) {
+        XUngrabKeyboard(dpy, CurrentTime);
         XUnmapWindow(dpy, cam_win);
     }
-    XFlush(dpy);
+    XSync(dpy, False);
     cam_open = 0;
     host_pause_mac(0);
 }
@@ -706,6 +816,8 @@ static void cam_open_viewfinder(void) {
     cam_open = 1;
     host_pause_mac(1);
     XMapRaised(dpy, cam_win);
+    XSync(dpy, False);
+    XGrabKeyboard(dpy, cam_win, True, GrabModeAsync, GrabModeAsync, CurrentTime);
     cam_draw_frame();
     XFlush(dpy);
 }
@@ -894,10 +1006,18 @@ static void take_screenshot(void) {
 /* --- Host Callbacks --- */
 static void host_pause_mac(int pause) {
     if (pause) {
+        int was_running = !mac_stopped;
         mac_send("P 1");
         usleep(15000);
         mac_set_stopped(1);
-    } else if (!cam_open && !agent_is_open() && !shell_is_open() && emu_pid <= 0 && ss_pid <= 0) {
+        /* Whenever a floating 1984 popup (Assistant/Music/Bili/Camera) pauses Mac,
+         * sync the 1200x900 X11 backdrop into Xorg's shadowfb so moving the software
+         * mouse cursor outside the popup NEVER paints black squares! */
+        if (!shell_is_open() && emu_pid <= 0 && ss_pid <= 0) {
+            backdrop_show(was_running);
+        }
+    } else if (!cam_open && !agent_is_open() && !music_is_open() && !bili_is_open() && !shell_is_open() && emu_pid <= 0 && ss_pid <= 0) {
+        backdrop_hide();
         mac_set_stopped(0);
         mac_send("P 0");
     }
@@ -910,6 +1030,12 @@ static void host_launch_screensaver_piece(const char *piece_slug) {
     mac_send("P 1");
     usleep(15000);
     mac_set_stopped(1);
+
+    /* Drain any pending mouse click/move that triggered this launch so it cannot immediately kill ss_pid */
+    if (mouse_fd >= 0) {
+        struct input_event mev;
+        while (read(mouse_fd, &mev, sizeof(mev)) == (ssize_t)sizeof(mev)) {}
+    }
 
     pid_t p = fork();
     if (p == 0) {
@@ -924,6 +1050,7 @@ static void host_launch_screensaver_piece(const char *piece_slug) {
     }
     if (p > 0) {
         ss_pid = p;
+        ss_started_ms = now_ms();
     } else {
         shell_open_keep_thumb();
     }
@@ -1114,8 +1241,9 @@ static void handle_x11_events(void) {
         if (music_handle_xevent(&ev)) continue;
         if (bili_handle_xevent(&ev)) continue;
         if (ev.type == Expose) {
-            if (cam_open && ev.xexpose.window == cam_win)
+            if (cam_open && ev.xexpose.window == cam_win) {
                 cam_draw_frame();
+            }
         } else if (ev.type == ButtonPress) {
             epaper_wake();
             int x = ev.xbutton.x, y = ev.xbutton.y;
@@ -1174,10 +1302,14 @@ static void handle_kbd_events(void) {
             }
         }
 
-        /* ASCII Screensaver active: any other key press wakes cleanly back to Host Shell! */
+        /* ASCII Screensaver active: any other key press wakes cleanly back to Host Shell!
+         * (Brief 500ms launch grace prevents the click/key that started screensaver from killing it.) */
         if (ss_pid > 0) {
             if (val == 1) {
-                kill(ss_pid, SIGTERM);
+                uint64_t tnow = now_ms();
+                if (tnow > ss_started_ms && (tnow - ss_started_ms >= 500ULL)) {
+                    kill(ss_pid, SIGTERM);
+                }
             }
             continue;
         }
@@ -1197,20 +1329,23 @@ static void handle_kbd_events(void) {
             continue;
         }
 
-        /* 1984 Macintosh Assistant modal keys (typing, Tab voice ASR, scroll, Esc) */
+        /* 1984 Macintosh Assistant modal keys (typing, Tab voice ASR, scroll, Esc; Square Frame jumps to Host Shell) */
         if (agent_is_open()) {
+            if (code == KEY_MENU && val == 1) { agent_close(); shell_open(); continue; }
             agent_handle_key(code, val);
             continue;
         }
 
         /* 1984 NetEase Cloud Music modal keys (search, play/pause, QR, Esc -> background) */
         if (music_is_open()) {
+            if (code == KEY_MENU && val == 1) { music_close(); shell_open(); continue; }
             music_handle_key(code, val);
             continue;
         }
 
         /* Bili 1984 modal keys (search, 1-bit video, danmaku, QR, Esc -> Mac / Podcast bg) */
         if (bili_is_open()) {
+            if (code == KEY_MENU && val == 1) { bili_close(); shell_open(); continue; }
             bili_handle_key(code, val);
             continue;
         }
@@ -1260,14 +1395,14 @@ static void handle_kbd_events(void) {
             continue;
         }
 
-        /* Bezel Gamepad Buttons for 1984 Mac / Camera */
+        /* Bezel Gamepad Buttons for 1984 Mac / Camera (OLPC XO-1 physical: EAST=✓, SOUTH=×) */
         if (code == BTN_SOUTH) {
-            if (cam_open) { if (val == 1) cam_snap(); }
+            if (cam_open) { if (val == 1) cam_close_viewfinder(); }
             else if (val != 2) mac_send("B %d", val ? 1 : 0);
             continue;
         }
         if (code == BTN_EAST && val == 1) {
-            if (cam_open) cam_close_viewfinder();
+            if (cam_open) cam_snap();
             else mac_send("B 2"); /* Drag Lock toggle */
             continue;
         }
@@ -1630,13 +1765,20 @@ int main(void) {
             while (read(mouse_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
                 epaper_wake();
                 if (ss_pid > 0) {
-                    if ((ev.type == EV_KEY && ev.value == 1) ||
-                        (ev.type == EV_REL && (ev.value >= 5 || ev.value <= -5))) {
+                    uint64_t tnow = now_ms();
+                    if (tnow > ss_started_ms && (tnow - ss_started_ms >= 500ULL) &&
+                        ((ev.type == EV_KEY && ev.value == 1) ||
+                         (ev.type == EV_REL && (ev.value >= 5 || ev.value <= -5)))) {
                         kill(ss_pid, SIGTERM);
                     }
                 }
             }
         }
+
+        /* CRITICAL: refresh monotonic timestamp AFTER handling all input events!
+         * Input handlers call epaper_wake() -> last_input_ms = now_ms(); using a pre-handler `t`
+         * caused uint64_t underflow (t - last_input_ms == UINT64_MAX) -> instant screensaver/freeze! */
+        t = now_ms();
 
         /* Tick Modern Linux Host Shell, 1984 Macintosh Assistant & 1984 NetEase Cloud Music */
         shell_tick(t);
@@ -1648,7 +1790,7 @@ int main(void) {
         if (!shell_is_open() && !agent_is_open() && !music_is_open() && !bili_is_open() && emu_pid <= 0 && ss_pid <= 0) tick_dpad_cursor();
 
         /* Live Atkinson Camera preview (~12 FPS) */
-        if (cam_open && (t - last_cam_ms >= 75)) {
+        if (cam_open && (t > last_cam_ms && t - last_cam_ms >= 75)) {
             cam_poll_frame();
             last_cam_ms = t;
         }
@@ -1658,9 +1800,11 @@ int main(void) {
             hide_toast();
         }
 
-        /* Host Shell ("Macintosh 缩小状态") 5-minute idle -> Auto-play ASCII Magic Screensaver! */
-        if (shell_is_open() && ss_pid <= 0 && emu_pid <= 0 && !cam_open && !agent_is_open()) {
-            if (t - last_input_ms >= 300000ULL) {
+        /* Host Shell ("Macintosh 缩小状态") 5-minute idle -> Auto-play ASCII Magic Screensaver!
+         * Guard against unsigned underflow and never interrupt active phone upload/download or Wi-Fi ops. */
+        if (shell_is_open() && !shell_is_busy() && ss_pid <= 0 && emu_pid <= 0 &&
+            !cam_open && !agent_is_open() && !music_is_open() && !bili_is_open()) {
+            if (t > last_input_ms && (t - last_input_ms >= 300000ULL)) {
                 shell_close_keep_paused();
                 host_launch_screensaver();
             }
@@ -1668,7 +1812,7 @@ int main(void) {
 
         /* E-Paper Reading Mode: auto-freeze DCON + pause CPU after 3s idle (never freeze during live gameplay/screensaver!) */
         if (epaper_mode && !dcon_frozen && !cam_open && !agent_is_open() && !music_is_open() && !bili_is_open() && !shell_is_open() && emu_pid <= 0 && ss_pid <= 0 && toast_until == 0) {
-            if (t - last_input_ms >= 3000) {
+            if (t > last_input_ms && (t - last_input_ms >= 3000ULL)) {
                 sysfs_write_str(DCON_FREEZE_PATH, "1\n");
                 mac_set_stopped(1);
                 dcon_frozen = 1;
@@ -1685,6 +1829,7 @@ int main(void) {
                 shell_open_keep_thumb();
             } else if (dead == emu_pid) {
                 emu_pid = -1;
+                last_input_ms = now_ms();
                 shell_open_games_keep_thumb();
             } else if (dead == mac_pid) {
                 mac_pid = -1;
